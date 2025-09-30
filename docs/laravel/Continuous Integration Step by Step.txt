@@ -1,0 +1,1051 @@
+﻿No Plans to Merge
+Continuous integration is a term that might sound complicated, but in simple terms, it means automating the checks you perform before merging code. Instead of manually running linting, tests, or type checks like PHPStan, you have a server in the cloud do these checks automatically every time you create a pull request. This automation is continuous, hence the name continuous integration.
+
+
+Most developers use GitHub as their code hosting platform. In this series, we'll explore GitHub Actions, learning how to create YAML workflow files to build and run automated processes. We'll start with simple examples to get familiar with the syntax and progress to more complex, useful automation.
+
+
+## Creating a GitHub Action: "No Plans to Merge" Comment
+
+
+A fun example is automating the addition of a comment "no plans to merge" whenever a pull request (PR) is closed. This mimics a common practice in the Laravel community.
+
+
+### Setting Up the Workflow
+
+
+- Navigate to the **Actions** tab in your GitHub repository.
+- Choose to set up a new workflow yourself.
+- GitHub provides an editor with autocomplete support for YAML syntax.
+- Give your workflow a friendly name, e.g., `no-plans-to-merge`.
+
+
+The workflow file will be saved under `.github/workflows/no-plans-to-merge.yaml`.
+
+
+### Defining the Trigger
+
+
+Use the `on` keyword to specify the trigger event. For this case, the trigger is when a pull request is closed:
+
+
+```yaml
+on:
+  pull_request:
+    types: [closed]
+```
+
+
+This tells GitHub to run the workflow any time a PR is closed.
+
+
+### Defining the Job
+
+
+Under the `jobs` key, define a job with a unique ID and specify the operating system to run on:
+
+
+```yaml
+jobs:
+  no-plans-to-merge:
+    runs-on: ubuntu-latest
+```
+
+
+Linux (`ubuntu-latest`) is recommended as it matches most server environments and is cost-effective.
+
+
+### Adding Steps
+
+
+Jobs consist of steps. For this workflow, we want to create a comment on the PR. Instead of running shell commands, we use a pre-made GitHub Action called **GitHub Script**, which allows running JavaScript to interact with GitHub's API.
+
+
+Example step:
+
+
+```yaml
+steps:
+  - name: Create a comment on the PR
+    uses: actions/github-script@v7
+    with:
+      script: |
+        github.rest.issues.createComment({
+          issue_number: context.issue.number,
+          owner: context.repo.owner,
+          repo: context.repo.repo,
+          body: 'no plans to merge 👍',
+        })
+```
+
+
+- `github` is a pre-authenticated client for GitHub's REST API.
+- `context` provides metadata about the workflow run, including the PR number, repository owner, and repo name.
+
+
+### Testing the Workflow
+
+
+- Commit and push the workflow file to your repository.
+- Create a new branch and open a PR.
+- Close the PR without merging.
+- Navigate to the **Actions** tab to see the workflow run.
+- Check the closed PR to see the "no plans to merge" comment added automatically.
+
+
+### Handling Merged Pull Requests
+
+
+The `pull_request.closed` event triggers both when a PR is manually closed and when it is merged. To avoid adding the comment on merged PRs, add a conditional to the job:
+
+
+```yaml
+if: github.event.pull_request.merged == false
+```
+
+
+This ensures the job only runs when the PR was closed without merging.
+
+
+### Debugging Context
+
+
+To inspect all available context data during a workflow run, add a debugging step:
+
+
+```yaml
+- name: Output context
+  run: echo "${{ toJSON(github) }}"
+```
+
+
+This prints the entire GitHub context object, which you can copy, format, and explore to understand what data is available for your workflows.
+
+
+---
+
+
+You've now taken your first steps into GitHub Actions, understanding how to write workflow files, define triggers, jobs, and steps, and interact with GitHub's API to automate tasks. Next, we'll explore more advanced continuous integration workflows.
+
+
+
+
+Automated Code Cleanup
+The biggest problem when working on a team isn't the endless meetings or weekend bug calls—it's that every developer writes code with slightly different styles. To solve this, automated tools like Laravel Pint (built on PHP CS Fixer) exist to enforce a uniform code style.
+
+
+However, relying on every team member to run Pint manually before pushing code rarely works, which is why continuous integration (CI) is essential. Let's create a GitHub Actions workflow that automatically runs Laravel Pint to ensure consistent code style.
+
+
+### Setting Up the Workflow
+
+
+Start by copying an existing workflow file (e.g., `noplanstomerge.yaml`) and renaming it to `laravel-pint.yaml`. Update the workflow name to "Laravel Pint" and configure it to run on pull request events (opened, synchronized, reopened), which is the default behavior.
+
+
+Set the job to run on the latest Ubuntu runner and remove any unnecessary steps to start fresh.
+
+
+### Defining Workflow Steps
+
+
+Outline the steps needed to run Laravel Pint:
+
+
+1. Check out the code.
+2. Set up PHP and Composer.
+3. Install Laravel Pint.
+4. Run Pint.
+5. Push any changes back to the repository.
+
+
+### Checking Out Code
+
+
+Use the official `actions/checkout` action with default settings to check out the repository code.
+
+
+### Setting Up PHP and Composer
+
+
+Use the community `shivammathur/setup-php` action to install PHP 8.3 (or your desired version) and Composer v2. This action is well-maintained and widely used in the Laravel community.
+
+
+Example:
+
+
+```yaml
+- name: Setup PHP
+  uses: shivammathur/setup-php@v2
+  with:
+    php-version: 8.3
+    tools: composer
+```
+
+
+### Installing Laravel Pint
+
+
+Install Laravel Pint globally using Composer:
+
+
+```yaml
+- name: Install Laravel Pint
+  run: composer global require laravel/pint
+```
+
+
+### Running Laravel Pint
+
+
+Run Pint with the `--test` flag initially to check for style violations without modifying files:
+
+
+```yaml
+- name: Run Pint
+  run: ~/.composer/vendor/bin/pint --test
+```
+
+
+### Testing the Workflow
+
+
+Push a branch with a deliberate style violation (e.g., placing an opening brace on the same line as a method declaration). The workflow should fail, indicating Pint detected the issue.
+
+
+### Auto-Fixing and Pushing Changes
+
+
+To automate fixing style issues, remove the `--test` flag so Pint modifies files. Then add steps to:
+
+
+- Configure Git user name and email.
+- Add all changes (`git add .`).
+- Commit with a message like "Laravel Pint".
+- Push changes back to the branch.
+
+
+Use multi-line shell commands with a pipe (`|`) for clarity.
+
+
+### Handling Detached HEAD Issue
+
+
+When pushing changes, you might encounter errors due to a detached HEAD state. Fix this by passing the pull request branch ref to the checkout action:
+
+
+```yaml
+- uses: actions/checkout@v3
+  with:
+    ref: ${{ github.head_ref }}
+```
+
+
+This ensures the workflow operates on the correct branch.
+
+
+### Avoiding Failures When No Changes Are Made
+
+
+If Pint makes no changes, the commit step will fail because there’s nothing to commit. Prevent this by appending `|| exit 0` to the commit command, so the step succeeds even if no files were changed.
+
+
+### Summary and Homework
+
+
+This workflow ensures code style consistency by automatically running Laravel Pint on pull requests and optionally pushing fixes back to the branch.
+
+
+One caveat is that running Pint on every pull request update means developers must frequently pull changes to avoid merge conflicts. A smoother experience might be to run Pint after merging into the main branch.
+
+
+As homework, try modifying the workflow to run after merges instead of on pull requests. This change is simple and improves developer experience.
+
+
+See you in the next episode!
+
+
+
+
+Running Your Test Suite
+To trigger your GitHub Actions workflow on relevant events, use the `push` event instead of `pull_request`. This allows you to specify the branch to listen to, such as the `main` branch. Whenever code is pushed to `main`—typically after merging a pull request—the workflow will execute.
+
+
+The workflow runs Laravel Pint, detects file changes, and pushes any fixes back to the `main` branch automatically.
+
+
+---
+
+
+## Setting Up a Test Suite Workflow
+
+
+Instead of starting from scratch, copy your Laravel Pint workflow and create a new file, e.g., `tests.yaml`.
+
+
+Adjust the workflow to:
+
+
+- Run on `pull_request` events (default settings are fine).
+- Rename the job ID to something like `run-tests-on-ubuntu`.
+- Remove steps related to pushing changes back, since tests don't modify code.
+- Set up PHP 8.3 and Composer v2.
+- Run `composer install` with quiet and no-interaction flags to avoid prompts.
+- Prepare the application by copying `.env.example` to `.env` and generating an app key.
+- Run the test suite using `php artisan test` or Pest PHP in compact mode to reduce output verbosity.
+
+
+Example step to prepare the application:
+
+
+```yaml
+- name: Prepare application
+  run: |
+    cp .env.example .env
+    php artisan key:generate
+```
+
+
+---
+
+
+## Handling Database Issues in CI
+
+
+If your tests fail because the SQLite database file is missing, you have two options:
+
+
+1. Create the SQLite database file during the workflow prep step:
+
+
+```bash
+touch database/database.sqlite
+```
+
+
+2. Use an in-memory SQLite database by overriding environment variables in the test step:
+
+
+```yaml
+env:
+  DB_CONNECTION: sqlite
+  DB_DATABASE: ':memory:'
+```
+
+
+This overrides `.env` and `phpunit.xml` settings and is faster than using a file.
+
+
+---
+
+
+## Fixing Common Errors
+
+
+If you encounter errors like `vpManifest not found`, fix them by overriding the setup method in your test case:
+
+
+```php
+protected function setUp(): void
+{
+    parent::setUp();
+    $this->withoutVite();
+}
+```
+
+
+---
+
+
+## Installing Required PHP Extensions
+
+
+If tests fail due to missing PHP extensions, you can specify extensions inline in your GitHub Actions workflow using the PHP setup action.
+
+
+Refer to the Laravel documentation or the Laravel Framework GitHub repository's workflow file (`tests.yaml`) for a list of recommended extensions.
+
+
+Including extra extensions generally won't harm your build and will help avoid missing dependencies.
+
+
+---
+
+
+## Next Steps
+
+
+If you use third-party services or databases like MySQL for testing, the next episode will cover how to configure your CI workflow accordingly.
+
+
+
+
+Mimicking a Production Database
+Our application has outgrown the current GitHub workflow, as evidenced by a Redis connection refused exception during the latest run. This happens because the Redis service isn't available in the GitHub Actions environment, causing Laravel's attempt to connect to Redis to fail.
+
+
+GitHub Actions provides a solution through **service containers**, which allow us to spin up services like databases or caches during workflow runs.
+
+
+### Setting Up Redis Service in GitHub Actions
+
+
+To fix the Redis issue, define a Redis service in your workflow YAML file:
+
+
+```yaml
+services:
+  redis:
+    image: redis:7.4
+    ports:
+      - 6379:6379
+```
+
+
+- The `image` specifies the Docker image to use (Redis version 7.4 here).
+- The `ports` array maps the container's Redis port (6379) to the same port on the GitHub runner.
+
+
+This setup runs Redis inside a Docker container accessible to your Laravel app during tests.
+
+
+### Running the Workflow
+
+
+When the workflow starts, GitHub pulls the Redis image, starts the container, and maps the ports. Laravel can then connect to Redis as usual.
+
+
+### Addressing SQLite Limitations
+
+
+Despite Redis working, tests still fail due to SQLite's lack of support for random paginated order, which your app uses.
+
+
+Locally, you might use MySQL, but GitHub Actions runs tests against an in-memory SQLite database by default, causing discrepancies.
+
+
+### Adding MySQL Service
+
+
+Add a MySQL service container to your workflow:
+
+
+```yaml
+services:
+  mysql:
+    image: mysql:8.0
+    ports:
+      - 3306:3306
+    env:
+      MYSQL_DATABASE: laravel
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+```
+
+
+- This starts a MySQL 8.0 container.
+- It creates a `laravel` database.
+- Password is disabled for testing convenience (not recommended for production).
+
+
+Update your `.env.example` to use MySQL with matching credentials.
+
+
+### Running Tests with MySQL
+
+
+Remove SQLite-specific options in your test command so Laravel uses the MySQL connection defined in `.env`.
+
+
+Push the changes, and the workflow will now run tests against MySQL, resolving the pagination issue.
+
+
+### Tips
+
+
+- GitHub Actions shows logs for service containers in the "stop containers" step, useful for debugging.
+- Installing PHP extensions can slow down the workflow. Removing unnecessary extensions (like SQLite when using MySQL) helps but won't eliminate all delays.
+- We'll explore further optimizations in the next episode.
+
+
+
+
+A Little Trick to Keep It Quick
+Let's talk about caching in GitHub Actions. There are two main areas in our current workflow that benefit greatly from caching: the PHP setup with all its extensions, and the installation of Composer dependencies. Neither of these change on every run, so caching them speeds up the workflow significantly.
+
+
+GitHub provides an official cache action specifically for this purpose. It can be a bit tricky at first, so we'll start simple by caching Composer dependencies, then move on to caching PHP extensions.
+
+
+## Caching Composer Dependencies
+
+
+Before running `composer install`, add a new step called **Cache Dependencies**. Always place caching steps before the installation steps (e.g., cache Composer dependencies before running `composer install`).
+
+
+Use the official GitHub cache action:
+
+
+```yaml
+- name: Cache Dependencies
+  uses: actions/cache@v3
+  with:
+    path: vendor
+    key: composer-cache-${{ hashFiles('**/composer.lock') }}
+    restore-keys: composer-cache-
+```
+
+
+- The `key` is a unique identifier for the cache. We use the MD5 hash of `composer.lock` to automatically update the cache when dependencies change.
+- The `path` is the directory to cache (`vendor`).
+- `restore-keys` provides fallback keys if an exact match isn't found.
+
+
+On the first run, no cache exists, so dependencies install normally. On subsequent runs, the cache is restored, speeding up `composer install` from about 5-6 seconds down to 2 seconds.
+
+
+## Improving Cache Reliability
+
+
+Caching the entire `vendor` directory naïvely can cause issues when dependencies change, invalidating the entire cache.
+
+
+Composer has a cache directory for package files, which can be found by running:
+
+
+```bash
+composer config cache-files-dir
+```
+
+
+This directory contains cached package files that Composer uses to speed up installs.
+
+
+Instead of caching `vendor`, cache this Composer cache directory:
+
+
+```yaml
+- name: Get Composer Cache Dir
+  id: composer-cache-dir
+  run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+
+
+- name: Cache Dependencies
+  uses: actions/cache@v3
+  with:
+    path: ${{ steps.composer-cache-dir.outputs.dir }}
+    key: composer-cache-${{ hashFiles('**/composer.lock') }}
+    restore-keys: composer-cache-
+```
+
+
+This approach caches the package files Composer downloads, allowing partial cache hits and reducing unnecessary downloads.
+
+
+## Caching PHP Extensions
+
+
+Similarly, caching PHP extensions speeds up the PHP setup.
+
+
+GitHub's setup-php action provides a caching mechanism for extensions:
+
+
+```yaml
+- name: Setup Cache Environment
+  id: cache-env
+  uses: shivammathur/cache-extensions@v1
+  with:
+    php-version: ${{ env.PHP_VERSION }}
+    extensions: ${{ env.PHP_EXTENSIONS }}
+
+
+- name: Cache Extensions
+  uses: actions/cache@v3
+  with:
+    path: ${{ steps.cache-env.outputs.cache-path }}
+    key: ${{ env.CACHE_KEY }}
+    restore-keys: ${{ env.CACHE_KEY }}
+```
+
+
+Define environment variables at the top of your workflow for PHP version, extensions list, and cache key:
+
+
+```yaml
+env:
+  PHP_VERSION: 8.3
+  PHP_EXTENSIONS: zip, intl, gd, bcmath, ...
+  CACHE_KEY: extension-cache-v1
+```
+
+
+This centralizes configuration and makes it easy to update versions or extensions.
+
+
+## Results
+
+
+With caching enabled, PHP and Composer setup time dropped from 36 seconds to about 5 seconds, saving over 30 seconds per run.
+
+
+## Summary and Homework
+
+
+Caching is a powerful way to speed up your GitHub Actions workflows. Cache your Composer dependencies and PHP extensions to avoid redundant work.
+
+
+As homework, apply these caching techniques to your linting action or other workflows that install dependencies, so you get comfortable with the process.
+
+
+In the next episode, we'll continue improving our workflow.
+
+
+
+
+
+
+
+
+Don't Repeat Yourself
+When working with GitHub Actions, you often find yourself repeating the same steps across multiple workflows, such as setting up the PHP environment, configuring Composer, and caching dependencies. This repetition can be tedious and error-prone.
+
+
+To improve this, you can create a **composite action** that bundles these common steps into a single reusable action. This way, you only write the setup logic once and reference it in any workflow.
+
+
+---
+
+
+### Creating a Composite Action
+
+
+1. Inside your repository, create a directory `.github/actions/setup` (or any preferred path).
+
+
+2. Inside this directory, create an `action.yml` file. This file defines your composite action.
+
+
+3. The `action.yml` should include:
+
+
+```yaml
+name: 'Setup'
+description: 'Sets up PHP and Composer'
+
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Cache extensions
+      run: echo "Caching extensions..."
+      shell: bash
+    - name: Setup PHP and Composer
+      run: echo "Setting up PHP and Composer..."
+      shell: bash
+    # Add other setup steps here
+```
+
+
+Make sure to specify the shell (`bash`) for each step.
+
+
+---
+
+
+### Using the Composite Action in Workflows
+
+
+In your workflow YAML file (e.g., `.github/workflows/test.yaml`), replace the repeated setup steps with a single step that references your composite action:
+
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Setup
+        uses: ./.github/actions/setup
+        with:
+          php-version: '8.3'
+          php-extensions: 'mbstring,zip,openssl'
+```
+
+
+GitHub Actions automatically detects the `action.yml` file; you don't need to specify it explicitly.
+
+
+---
+
+
+### Adding Inputs to Your Composite Action
+
+
+To make your action configurable, define inputs in `action.yml`:
+
+
+```yaml
+inputs:
+  php-version:
+    description: 'PHP version to use'
+    required: true
+  php-extensions:
+    description: 'PHP extensions to install'
+    required: false
+    default: 'mbstring,zip,openssl'
+```
+
+
+Use these inputs in your steps by referencing them as `${{ inputs.php-version }}` and `${{ inputs.php-extensions }}`.
+
+
+---
+
+
+### Automating Cache Key Generation
+
+
+Manually updating cache keys when dependencies change can be error-prone. Instead, automate cache key generation by hashing the list of PHP extensions.
+
+
+You can add a step in your workflow to generate a hash:
+
+
+```yaml
+- id: get-cache-hash
+  run: echo "hash=$(echo '${{ inputs.php-extensions }}' | md5sum | awk '{ print $1 }')" >> $GITHUB_OUTPUT
+```
+
+
+Then use this hash as part of your cache key:
+
+
+```yaml
+- name: Cache Composer dependencies
+  uses: actions/cache@v3
+  with:
+    path: vendor
+    key: php-extensions-${{ steps.get-cache-hash.outputs.hash }}
+```
+
+
+This ensures the cache is invalidated only when the extensions list changes.
+
+
+---
+
+
+### Summary
+
+
+- Composite actions help you DRY up your GitHub workflows by bundling repeated steps.
+- Define inputs in your composite action to make it configurable.
+- Automate cache key generation to avoid manual errors.
+- Use local paths to reference composite actions within your repository.
+- This approach improves maintainability and reduces duplication in your CI/CD pipelines.
+
+
+With this knowledge, you can build more efficient and manageable GitHub Actions workflows.
+
+
+
+
+Working with Secrets
+Our application is growing, and I need an admin panel. I've decided to use Laravel Nova, which is a paid, premium product. Because of this, we can't simply fetch the code from public package repositories like Packagist.
+
+
+## Installing Laravel Nova with Composer
+
+
+To install Nova, we declare a Satis repository inside `composer.json`, which points to where the Nova source code will be pulled from.
+
+
+Locally, I have an `auth.json` file that contains private authentication information such as the username and password used to fetch Nova. This file is **gitignored** to keep sensitive data out of source control.
+
+
+However, this setup breaks workflows like CI/CD pipelines because when the project dependencies are installed, the pipeline lacks the authentication details to access the Nova repository.
+
+
+## Authenticating Nova in CI/CD Workflows
+
+
+The solution is to authenticate Nova just before installing project dependencies inside the workflow file (e.g., `test.yaml`). You can run a bash command to authenticate using the composer command provided in the Nova documentation:
+
+
+```bash
+composer config http-basic.nova.laravel.com your-email@example.com your-password
+```
+
+
+### Securing Credentials with GitHub Secrets
+
+
+Hardcoding your email and password in the workflow file is insecure. Instead, inject these values from GitHub Secrets:
+
+
+- Go to your repository settings on GitHub.
+- Navigate to **Security > Secrets and variables > Actions**.
+- Add new repository secrets for your Nova email and password (e.g., `NOVA_EMAIL` and `NOVA_PASSWORD`).
+
+
+In your workflow file, replace the hardcoded values with environment variables referencing these secrets:
+
+
+```yaml
+env:
+  NOVA_EMAIL: ${{ secrets.NOVA_EMAIL }}
+  NOVA_PASSWORD: ${{ secrets.NOVA_PASSWORD }}
+```
+
+
+Then update the authentication command to use these environment variables:
+
+
+```bash
+composer config http-basic.nova.laravel.com "$NOVA_EMAIL" "$NOVA_PASSWORD"
+```
+
+
+This way, your credentials remain private and secure.
+
+
+## Using Composite Actions and Secrets
+
+
+You might consider placing the Nova authentication inside a composite action to reuse it across workflows. However, **composite actions do not have access to secrets** for security reasons, since they can be shared publicly.
+
+
+To work around this, you can:
+
+
+- Define inputs for your composite action to accept the Nova email and password.
+- Pass the secrets explicitly from your workflow file when calling the composite action.
+
+
+Example input definition in your composite action:
+
+
+```yaml
+inputs:
+  nova-email:
+    description: 'Email used to authenticate Nova'
+    required: true
+  nova-password:
+    description: 'Password used to authenticate Nova'
+    required: true
+```
+
+
+And when using the composite action in your workflow:
+
+
+```yaml
+uses: your-org/your-composite-action@v1
+with:
+  nova-email: ${{ secrets.NOVA_EMAIL }}
+  nova-password: ${{ secrets.NOVA_PASSWORD }}
+```
+
+
+## Summary
+
+
+- Laravel Nova requires authentication to install via Composer.
+- Store credentials securely in GitHub Secrets.
+- Authenticate Nova in your workflow before installing dependencies.
+- Composite actions cannot access secrets directly; pass them as inputs.
+- This setup keeps your credentials safe while enabling automated workflows.
+
+
+Now you know how to authenticate private packages like Laravel Nova and securely manage sensitive information in your GitHub Actions workflows.
+
+
+Uncovering Coverage Reports
+It's common in continuous integration to run test coverage reports to ensure a minimum coverage percentage is met. To do this, you typically need a coverage driver like Xdebug, which requires enabling the extension in your PHP configuration and running the coverage report against your test suite.
+
+
+However, when adding the coverage flag and a minimum coverage percentage (e.g., 75%) to your GitHub Actions workflow, you might be surprised to see the coverage report work *without* manually enabling Xdebug or editing PHP.ini.
+
+
+### Why Does Coverage Work Without Manual Xdebug Setup?
+
+
+GitHub Actions provides pre-configured runner images, such as Ubuntu 24.04, which come with PHP 8.3.6 and several PHP tools pre-installed, including Xdebug and PCOV extensions. Out of the box, Xdebug is installed and enabled, which allows coverage reports to run immediately.
+
+
+### Why Use the Setup PHP Action?
+
+
+Although PHP and Xdebug are available by default, the setup PHP action is useful because:
+
+
+- It allows you to select different PHP versions.
+- It lets you configure and install required PHP extensions easily.
+- It provides flexibility and consistency across your workflows.
+
+
+### Managing Xdebug for Performance
+
+
+Xdebug slows down PHP execution, so it's best to disable it when not needed.
+
+
+The setup PHP action supports a `coverage` input to specify the coverage driver:
+
+
+- `xdebug` (default in GitHub runners)
+- `pcov`
+- `none` (disables coverage and Xdebug)
+
+
+You can configure your workflow to disable Xdebug by default and enable it only when running coverage tests.
+
+
+### Example Workflow Snippet
+
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.1
+          coverage: none # disable Xdebug for faster runs
+      - name: Run tests
+        run: vendor/bin/phpunit --coverage-text --min-covered=75
+```
+
+
+When you want coverage, set `coverage: xdebug` or `coverage: pcov`.
+
+
+### Summary
+
+
+- GitHub Actions runners come with Xdebug installed and enabled by default.
+- Use the setup PHP action to manage PHP versions and extensions.
+- Disable Xdebug when not generating coverage to improve performance.
+- Enable Xdebug only during coverage runs to get accurate reports.
+
+
+This setup ensures efficient and accurate testing in your CI pipelines.
+
+
+
+
+Discussing Deployments
+Deployments can be streamlined beyond manually SSHing into servers and running commands, especially when using Laravel Forge with Quick Deploy enabled. While Quick Deploy works well for most cases, there are edge cases to consider.
+
+
+For example, when using a Laravel Pint workflow that updates the main branch, you might experience duplicate deployments. This happens because merging a pull request triggers Forge to deploy, and then Laravel Pint pushes changes to main, triggering another deployment.
+
+
+As your team grows, you might want separate staging and production environments. You may want automatic deployments to staging on pull request merges but manual control over production deployments.
+
+
+## Setting Up a GitHub Actions Deployment Workflow
+
+
+To address these scenarios, disable Quick Deploy and create a GitHub Actions workflow for deployments.
+
+
+1. Create a new workflow file `.github/workflows/deploy.yaml`.
+2. Name the workflow `deploy`.
+3. Define a job `deploy` running on `ubuntu-latest`.
+4. Add a step using the `appleboy/ssh-action` to SSH into your server and run deployment commands.
+
+
+Example step configuration:
+
+
+```yaml
+- name: deploy to Forge
+  uses: appleboy/ssh-action@v0.1.8
+  with:
+    host: ${{ secrets.SERVER_IP }}
+    port: 22
+    username: laracasts
+    key: ${{ secrets.PRIVATE_KEY }}
+    script: |
+      cd www
+      git pull origin main
+```
+
+
+Replace `SERVER_IP` and `PRIVATE_KEY` with your repository secrets.
+
+
+## Triggering the Workflow
+
+
+Use the `workflow_run` event to trigger deployment after the Laravel Pint workflow completes:
+
+
+```yaml
+on:
+  workflow_run:
+    workflows: ["Laravel Pint"]
+    types:
+      - completed
+```
+
+
+This prevents duplicate deployments by ensuring deployment only occurs after code formatting is done.
+
+
+## Managing Multiple Environments
+
+
+GitHub Environments allow you to define separate environments like `staging` and `production` with their own secrets and deployment URLs.
+
+
+- Create environments in your repository settings.
+- Add environment-specific secrets such as `DEPLOY_URL`.
+- In your workflow, dynamically select the environment based on the event:
+
+
+```yaml
+env:
+  DEPLOY_URL: ${{ github.event_name == 'workflow_run' && 'staging' || 'production' }}
+```
+
+
+Use this environment variable in your deployment script to target the correct server.
+
+
+## Manual Production Deployments via Releases
+
+
+Configure the workflow to also trigger on GitHub releases:
+
+
+```yaml
+on:
+  release:
+    types: [published]
+```
+
+
+Publishing a release can then trigger a deployment to production.
+
+
+## Monitoring Deployments
+
+
+After pushing changes or creating releases, monitor the Actions tab to see workflow progress and deployment logs.
+
+
+Check your Forge dashboard to confirm deployments occurred successfully.
+
+
+---
+
+
+This approach provides a flexible, automated deployment pipeline that integrates with your CI workflows, supports multiple environments, and avoids duplicate deployments. It helps maintain high code quality and reduces manual deployment overhead.
+
+
+If you have interesting GitHub workflow examples, consider sharing them with the community!

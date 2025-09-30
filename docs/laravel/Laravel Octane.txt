@@ -1,0 +1,924 @@
+﻿Scaling Web Applications
+Developers often spend a lot of time discussing scalability and performance, debating which stack or framework is more scalable. This course also covers these topics, but let's start by examining what the least performant Laravel web application looks like.
+
+
+Imagine a server—either a cloud VPS or an on-premise machine—with a web server like Nginx installed. Nginx receives a request, routes it to PHP for processing, then takes the response and sends it back to the client.
+
+
+In a poorly performing PHP application, each request starts a new PHP process. Starting a new process is expensive because the operating system must allocate isolated memory space, which consumes significant CPU time.
+
+
+The PHP process loads and interprets the `index.php` file. Since CPUs don't understand PHP natively, the Zend engine translates PHP scripts into opcode (OB code), then into machine code that the CPU can execute. This translation is CPU-intensive.
+
+
+After loading `index.php`, PHP loads and interprets all other required files—framework files, packages, and application code—which adds to the expense.
+
+
+Once the code is translated, the Zend engine executes the opcode, bootstrapping the Laravel application by initializing all objects, static variables, and globals in memory. Given Laravel's size, this initialization is costly.
+
+
+After generating a response, PHP sends it back to Nginx, and the PHP process terminates. This cycle—starting a process, loading and interpreting code, executing, and terminating—repeats for every request, adding latency and reducing the number of requests a server can handle.
+
+
+Scaling the server to handle more processes is an option but expensive in terms of money and resources.
+
+
+## PHP-FPM and Process Pools
+
+
+To improve efficiency, PHP-FPM maintains a pool of processes reused across requests. When PHP-FPM starts, it creates multiple processes that wait for incoming requests. Each process can handle multiple requests before termination, reducing the overhead of process creation and destruction.
+
+
+For each request, PHP-FPM creates a fresh context containing all application state for that request. This context lives in process memory and includes objects, static variables, and globals.
+
+
+While PHP-FPM eliminates process creation overhead, expensive tasks like creating contexts and interpreting PHP scripts still occur per request.
+
+
+## OPcache Extension
+
+
+To reduce script interpretation overhead, PHP uses the OPcache extension, which caches the compiled opcode and reuses it for future requests. This means the cost of interpreting PHP scripts is paid only once; subsequent requests use cached opcode.
+
+
+The cached opcode is shared among all PHP-FPM processes, so only the first request in any worker interprets the script; others reuse the cached code.
+
+
+## Further Optimization
+
+
+To optimize further, we want to eliminate creating contexts and loading files for every request. Ideally, compile opcode to machine code and execute directly, like compiled languages such as Go or Rust.
+
+
+PHP 8 introduced a just-in-time (JIT) compiler that compiles code at runtime and caches machine code for reuse. However, production-grade applications rarely use JIT with noticeable benefits, so this course focuses elsewhere.
+
+
+## Laravel Octane
+
+
+Laravel Octane addresses the overhead of creating a context per request by loading the Laravel application once, keeping it in memory, and reusing the same instance for all incoming requests.
+
+
+Created by Taylor Otwell, Octane helps Laravel applications handle high traffic efficiently without requiring expensive server scaling.
+
+
+Get ready to explore Laravel Octane in the next lesson.
+
+
+
+
+How to Install Laravel Octane
+Before SpaceX and Falcon 9, reusable rockets weren't a thing. Space agencies had to rebuild rockets from scratch for each launch, which made launching things into outer space very expensive.
+
+
+With Falcon 9, the rocket is built once and can be reused for multiple launches with minimal maintenance in between.
+
+
+Octane is Falcon 9 for Laravel. It allows us to build our application state once and reuse it for handling multiple requests. This reduces the cost of handling requests and allows us to handle more requests using the same server resources.
+
+
+While many people think that Octane's value is in making the application look faster to the end user, the speed boost is almost not noticeable. Users will not notice the milliseconds saved by Octane. The actual benefit is that it increases the request throughput—the number of requests per second our server can handle—which makes our application more scalable.
+
+
+## Installing and Running Laravel Octane
+
+
+To run Octane on our local machine or a virtual server, we need to install either the OpenSwoole PHP extension, the Swoole PHP extension, or the RoadRunner library.
+
+
+Let's start by installing Octane locally:
+
+
+```bash
+composer require laravel/octane
+php artisan octane:install
+```
+
+
+Octane will ask whether to use RoadRunner or Swoole. We'll choose Swoole.
+
+
+The `octane:install` command adds a new `octane.php` configuration file to our project. The first attribute defines the Octane server we are using, which defaults to RoadRunner. However, since we selected Swoole during installation, the `.env` file will have:
+
+
+```
+OCTANE_SERVER=swoole
+```
+
+
+In the configuration file, there's an option to force HTTPS links, which we leave as `false` for local development.
+
+
+Below that, there are listeners where we can run custom logic when certain Octane events fire. For example, when an Octane worker process starts, Octane adds listeners to override native PHP methods like `is_uploaded_file` and `move_uploaded_file` because they require special handling. There are also listeners registered on the `requestReceived` event. We'll explore these later.
+
+
+For now, we'll keep the default configuration and test our setup.
+
+
+## Using Laravel Sail with Octane
+
+
+Instead of installing the Swoole PHP extension directly on our machine, we can use Laravel Sail to run a Docker image that includes our application and the Swoole extension.
+
+
+Install Sail as a development dependency:
+
+
+```bash
+composer require laravel/sail --dev
+php artisan sail:install
+```
+
+
+During installation, Sail asks which services to install; MySQL is selected by default, so we keep it.
+
+
+The installation may take a few minutes as Sail pulls Docker images and builds containers needed to serve the Laravel application.
+
+
+Once complete, publish Sail's configuration files:
+
+
+```bash
+php artisan sail:publish
+```
+
+
+This creates a `docker` directory in the project root. Inside, open the folder corresponding to the PHP version Sail uses (default is PHP 8.2).
+
+
+Here you'll find the `Dockerfile`, `php.ini`, a start container shell script, and the `supervisor.conf` file.
+
+
+Open `supervisor.conf` and locate the PHP program section. Edit the `command` attribute to replace the default PHP server start command with the Octane server start command:
+
+
+```ini
+command=php artisan octane:start
+```
+
+
+Next, build the Sail container with no cache to ensure a fresh build:
+
+
+```bash
+vendor/bin/sail build --no-cache
+```
+
+
+This may take a few minutes.
+
+
+Finally, start the Sail container:
+
+
+```bash
+vendor/bin/sail up
+```
+
+
+Visit the application in your browser at `http://0.0.0.0:80`. The app is now served by Laravel Octane inside the Docker container.
+
+
+## Understanding Octane with Swoole and RoadRunner
+
+
+We now have Octane running with a Swoole server on our machine. This server starts multiple PHP worker processes, loads the Laravel application into memory, and waits for incoming requests.
+
+
+If you prefer RoadRunner instead of Swoole, you can follow the same steps but select RoadRunner during installation. RoadRunner requires a binary to be present, unlike Swoole, which is a PHP extension. This might make RoadRunner easier to install in some environments.
+
+
+However, Octane with Swoole comes with extra features that can further enhance application performance. That's why Swoole is the preferred choice for this course and for many applications.
+
+
+---
+
+
+That's the end of this lesson. See you in the next one!
+
+
+
+
+A Look Behind The Scenes
+Now that we have the Laravel application running on Octane, let's dive into the details.
+
+
+Octane starts a number of PHP processes to handle incoming requests. Each process can handle a single request at any given time. Therefore, the maximum number of concurrent requests your application can handle is limited by the number of processes you start on your machine, similar to how PHP-FPM works.
+
+
+However, because the application is bootstrapped and loaded in memory only once, you will be able to handle requests faster and thus increase throughput.
+
+
+When running the `octane:start` command, multiple processes are started on the system:
+
+
+- The Octane process
+- The Swoole master process
+- The Swoole manager process
+- One process for each PHP worker you want to start
+
+
+The Octane process starts the Swoole master process in the background, reads any output returned by it, and prints that output. This allows you to see logs on every request handled by Swoole and any errors returned.
+
+
+The Swoole master process creates multiple threads that handle connections to the server. These threads handle incoming web requests and pass them to available workers.
+
+
+Then, the master process starts a manager process that manages a pool of worker processes handling the incoming web requests.
+
+
+By default, Octane starts a number of processes equal to the number of CPU cores your machine has. You can configure the number of processes using a command-line option of the `octane:start` command.
+
+
+When a worker starts, Octane creates a fresh instance of the Laravel application, bootstraps it, and registers some instances into its container. These instances are Octane-specific objects needed by the Laravel application to communicate with the different Swoole services.
+
+
+It is also possible to configure a list of custom services to warm up during the worker's booting phase. You can do this in the `octane.php` configuration file under the `warm` attribute by registering an array of services you want to warm up.
+
+
+Octane already registers multiple services here by default, such as the authentication service, cache service, configuration service, and more.
+
+
+During the application bootstrapping phase, all framework and application service providers' `register` and `boot` methods are called. This is no different than bootstrapping a Laravel application running on PHP-FPM.
+
+
+However, any services registered as singletons in your service providers that are resolved in the `boot` method will live in the application container for the entire duration the worker is up and will be shared between requests.
+
+
+This means Octane starts your Laravel application even before the first request reaches the server. The service container will have several singleton instances resolved and ready for use by the time any request is received. These singleton instances are reused for every request handled by the Octane server, which enhances performance since some services are expensive to create. Creating them once and reusing them speeds up request handling.
+
+
+This comes at a cost, as everything does, and we will explore this later in the course.
+
+
+### Deferred Service Providers
+
+
+In Laravel, service providers can be marked as deferred. These providers won't be loaded unless one of the services they provide is needed. This feature enhances application performance by avoiding the cost of registering a provider when none of its services are needed for a request.
+
+
+In Octane, deferred providers are registered and booted during the worker boot sequence. They won't be deferred like in a regular application running under PHP-FPM.
+
+
+### Recap
+
+
+- Multiple PHP processes run, each with a Laravel application kept in memory.
+- Each Laravel application has a service container with multiple singletons already resolved.
+- Octane-specific objects facilitate communication between Laravel and Octane services.
+- Default framework objects are warmed up by default.
+- Custom objects can be registered for warming in the Octane configuration.
+- Singletons resolved in the `boot` method of service providers are loaded.
+- All application service providers, including deferred ones, are loaded into the container.
+
+
+With all that in mind, the next lesson will cover how Octane handles requests using this in-memory instance of the Laravel application.
+
+
+Stay tuned.
+
+
+
+
+Handling Requests
+If you have ever looked into how PHP works by default compared to how Java works, for example, you will know that PHP is based on the Shared Nothing model. In this model, no resources are shared between requests. They all get released after the request has been handled. This has been the case for the past 27 years of PHP.
+
+
+This is a simpler programming model that attracted many developers to the language throughout its history. Memory management is a painful task, and the ability to avoid it gave PHP a huge audience. With PHP, there is no way, for example, that the authenticated user from a previous request is used for the current request if the two requests weren't initiated by the same user.
+
+
+This model also eliminates the risk of handling requests with a broken context—one that erred and got corrupted by a previous request. What I'm trying to say here is that PHP developers and package maintainers are used to this model. They like it, and they wrote their code around it.
+
+
+To come now, after all these years, and introduce something like Octane and expect people and package developers to adapt to a shared memory model is not realistic. For that reason, Octane does its best to ease the concept of shared memory PHP into the Laravel community. It does that by clearing part of the shared state between requests to avoid unintended bugs that may arise.
+
+
+## How Octane Handles Requests
+
+
+We know that when the worker starts, the Laravel application is created and the service container is bootstrapped. For every request that comes in, Octane creates a clone of the application instance.
+
+
+Let's call the original application instance the "original application instance" and the clone the "request application instance."
+
+
+This cloning allows Octane to delete some container instances that were resolved in a previous request and start a new request with a fresh request application instance without any mutations that happened in a previous request.
+
+
+Next, Octane clones the configuration repository instance from the original container and sets it as the current repository instance in the request container. That way, any mutations to configuration values in a request don't affect future requests. We start every request with a fresh configuration repository.
+
+
+Octane then goes through multiple services in the request container and sets the current container instance as the request container instance. Since PHP objects are passed by reference, not by value, all container services that require access to the container object will refer to the original container object, as that's where the object reference is set.
+
+
+By mutating these services and changing the container references to point to the request container, Octane avoids bugs that could result from multiple services talking to two different container instances. This might be unclear now, but examples will be provided in a future lesson.
+
+
+Finally, Octane flushes the state of multiple services so the request starts with a fresh state. This includes:
+
+
+- The state of whether database records have been modified, which affects which PDO instance will be used for read connections (read or write).
+- Flushing the query log and log context that share details about the current request in log files.
+- Flushing the array cache driver, which is expected to live only for the duration of one request.
+
+
+Octane also performs similar flushing for multiple first-party packages like Telescope, Socialite, and others like Livewire and Inertia.
+
+
+The end result is a mix between shared nothing and shared memory models in an Octane-powered application. Some parts of the state are shared between requests, while others are flushed between requests.
+
+
+This approach helps ease into the shared memory model without requiring many changes to existing applications. However, there is still a chance of problems with third-party packages that haven't adapted to the shared memory model.
+
+
+The Octane team has published guidelines on how to avoid leaking state between requests unexpectedly. These will be covered in a future lesson.
+
+
+Laravel package maintainers need to review these guidelines to ensure their packages work under Octane without issues.
+
+
+After the request application instance handles a request, Octane sends the response back to the master Swoole process, which then sends it back to the client.
+
+
+Before terminating the request, Octane calls all terminable middleware registered in the app and all terminating callbacks registered in the container. This provides the same experience as running Laravel under regular PHP-FPM.
+
+
+With this understanding of how Octane handles incoming requests, the next lesson will review the guidelines Octane provides to ensure applications and packages avoid issues with the shared memory model.
+
+
+I will see you then.
+
+
+
+
+Avoiding Memory and State Leaks
+In this lesson, we'll review guidelines to ensure your applications and packages work well with Laravel Octane.
+
+
+## Key Issues to Avoid
+
+
+1. **Storing data in memory without clearing it**, which causes a **memory leak**.  
+   A memory leak happens when data remains in memory even after it's no longer needed, causing the program to consume increasing amounts of memory until the server crashes.
+
+
+2. **Leaking state between requests** when it shouldn't happen.  
+   This can lead to risky side effects, including security issues, and must be avoided.
+
+
+## Example: Global Variables and Memory Leaks
+
+
+Consider a global variable `values` initialized as an empty array. Since it's in the global scope, it persists in the PHP process memory as long as the process runs.
+
+
+Inside a route closure, we inherit this variable by reference (using `&`), allowing the closure to read and write to it.
+
+
+Each time the route is accessed, a random number is pushed into the array, and the size of the array is returned.
+
+
+- Under **PHP-FPM**, the response will always be `1` because the global context resets between requests.
+- Under **Octane**, refreshing the endpoint shows the array size increasing (`1`, then `2`, then `3`, etc.) because the global variable persists across requests.
+
+
+If the endpoint is under heavy traffic, this array will grow indefinitely, eventually consuming all memory and crashing Octane.
+
+
+### Important Notes
+
+
+- Be cautious with global variables and static properties, as they persist in memory and are not reset between requests.
+- If you must use static properties, flush or reset them after every request.
+- You can listen to Octane's `request terminated` or `request received` events to reset state appropriately.
+
+
+## Using the Laravel Container and Singletons
+
+
+In the `AppServiceProvider`, a service called `Store` is registered:
+
+
+- The `Store` class has a `values` array property.
+- The `store` method adds values to this array.
+- The `size` method returns the count of stored values.
+
+
+### Binding as Regular Binding
+
+
+When resolving the `Store` service as a regular binding (not singleton), a new instance is created on each request. Refreshing the endpoint always returns `1`.
+
+
+### Binding as Singleton
+
+
+Switching to a singleton binding and restarting Octane still returns `1` on each request. This is because Octane clones a new container instance per request, so singletons live only within a single request's container.
+
+
+### Resolving Singleton in Boot Method
+
+
+If you resolve the singleton inside the `boot` method (called when the original container instance is created), the singleton lives in the original container and is shared between requests.
+
+
+Refreshing the endpoint now shows the count incrementing with each request, indicating the singleton is reused across requests.
+
+
+This can cause memory leaks if values are not cleared manually.
+
+
+### Registering Services to be Worn by Octane
+
+
+You can register services to be "worn" by Octane in the `Octane.php` configuration file. Services worn by Octane live in the original container instance and are shared between requests.
+
+
+If your singleton is worn by Octane, its state persists across requests, so design your application accordingly or avoid resolving singletons during boot to keep them request-scoped.
+
+
+## Summary
+
+
+- Avoid storing data in global scope or static properties without resetting them to prevent memory leaks.
+- Understand that Octane shares the original container instance across requests, so singletons can persist state.
+- Use Octane events to reset or clear state between requests.
+- Decide carefully when to use singletons and whether they should be shared across requests.
+- Avoid leaking state unintentionally to prevent security and stability issues.
+
+
+By following these guidelines, you can prevent memory leaks and state leakage in your Octane-powered applications.
+
+
+I will see you in the next lesson.
+
+
+
+
+Laravel Octane Container Gotchas
+When using Laravel Octane, it's important to understand that it clones a new container instance for every request. The original application instance is created when the Octane worker starts, and each request gets its own cloned container.
+
+
+### Avoiding Multiple Container Instances in Request Handling
+
+
+Interacting with services across different container instances during a single request can cause inconsistent and unpredictable behavior, leading to difficult-to-debug bugs. It's best to avoid this scenario.
+
+
+### Example: Passing the Container Instance to a Service
+
+
+Suppose you have a store service that requires an instance of the Laravel container. You might inject the container instance like this:
+
+
+```php
+$this->app->singleton(StoreService::class, function ($app) {
+    return new StoreService($app);
+});
+```
+
+
+Inside the service:
+
+
+```php
+class StoreService
+{
+    protected $app;
+
+
+    public function __construct($app)
+    {
+        $this->app = $app;
+    }
+
+
+    public function app()
+    {
+        return $this->app;
+    }
+}
+```
+
+
+In your route, you can return the object hashes of both the application instance and the service's container instance:
+
+
+```php
+Route::get('/', function (StoreService $store) {
+    return [
+        spl_object_hash(app()),
+        spl_object_hash($store->app()),
+    ];
+});
+```
+
+
+### Behavior in php-FPM vs Octane
+
+
+- In php-FPM, these hashes match because there's only one container instance per request.
+- In Octane, if you resolve the container instance in the service provider's `register` method (which runs once when the worker starts), the service holds the original container instance.
+- The request container instance changes per request, so the hashes differ, causing inconsistency.
+
+
+### Solution: Use a Closure to Resolve the Current Container
+
+
+Instead of passing the container instance directly, pass a closure that resolves the current container instance when called:
+
+
+```php
+$this->app->singleton(StoreService::class, function ($app) {
+    return new StoreService(function () use ($app) {
+        return $app->getInstance();
+    });
+});
+```
+
+
+Inside the service, call the closure to get the current container:
+
+
+```php
+class StoreService
+{
+    protected $appResolver;
+
+
+    public function __construct(callable $appResolver)
+    {
+        $this->appResolver = $appResolver;
+    }
+
+
+    public function app()
+    {
+        return call_user_func($this->appResolver);
+    }
+}
+```
+
+
+Now, when you refresh the page, the hashes match for each request, as expected.
+
+
+### Handling Request Instances
+
+
+The same principle applies if a service requires the current request instance. Passing the request instance directly to a singleton will cause mismatches. Instead, pass a closure that resolves the current request from the container:
+
+
+```php
+$this->app->singleton(SomeService::class, function ($app) {
+    return new SomeService(function () use ($app) {
+        return $app->make('request');
+    });
+});
+```
+
+
+Inside the service, call the closure to get the current request.
+
+
+### Summary
+
+
+- Octane clones a new container instance per request.
+- Avoid holding references to the container or request instances resolved during worker boot.
+- Pass closures that resolve the current container or request instance when needed.
+- This approach prevents inconsistent behavior and hard-to-debug bugs.
+
+
+This ensures your services always interact with the correct container and request instances during each request lifecycle.
+
+
+
+
+Additional Octane Features
+When using the Swoole Octane driver in Laravel, you gain access to features not available with the RoadRunner driver. One key feature is the ability to run tasks in the background and wait for their results, allowing concurrent execution and collection of outputs during a single request.
+
+
+This is similar to Laravel queue workers but differs in that you can wait for tasks to complete and use their results immediately. For example, you can execute multiple slow API requests or SQL queries concurrently and use their responses in your controller, improving application speed by utilizing server resources more efficiently.
+
+
+### Configuring Octane Workers
+
+
+When starting the Octane server, you can specify:
+
+
+- **Workers**: Handle web requests. Defaults to the number of CPU cores.
+- **Task Workers**: Handle concurrent background tasks. Also defaults to the number of CPU cores.
+
+
+### Running Tasks Concurrently
+
+
+In your `web.php` routes file, you might have sequential SQL queries that simulate slow operations. For example, two queries each sleeping for 2 seconds result in a total 4-second response time.
+
+
+To run these concurrently, use the `Octane` facade's `concurrently` method, which accepts an array of closures representing tasks:
+
+
+```php
+use Laravel\Octane\Facades\Octane;
+
+
+Route::get('/concurrent', function () {
+    [$result1, $result2] = Octane::concurrently([
+        fn () => DB::select('SELECT SLEEP(2)'),
+        fn () => DB::select('SELECT SLEEP(2)'),
+    ]);
+
+
+    return [$result1, $result2];
+});
+```
+
+
+This reduces the total execution time to approximately 2 seconds by running tasks in parallel on separate task workers.
+
+
+### Important Considerations
+
+
+Each task runs on a separate database connection. Therefore, your database must support enough concurrent connections to handle web workers, task workers, and queue workers simultaneously. For example, 20 web workers, 20 task workers, and 20 queue workers require a database capable of handling 60 open connections.
+
+
+### Using Timers with Octane
+
+
+Swoole Octane also allows registering timers that invoke functions at regular intervals, similar to Laravel's scheduler but with second-level granularity.
+
+
+In your `AppServiceProvider`, you can use the `tick` method:
+
+
+```php
+use Laravel\Octane\Facades\Octane;
+
+
+public function boot()
+{
+    Octane::tick('logger', function () {
+        info('tick');
+    })->seconds(2);
+}
+```
+
+
+This logs a message every 2 seconds. You can also use the `immediate` method to invoke the callback immediately when the server starts, then continue at the specified interval.
+
+
+This is useful for tasks like clearing cache periodically or sending health check heartbeats.
+
+
+### High-Performance Cache with Swoole Tables
+
+
+Octane leverages Swoole tables to provide a cache driver with extremely high read/write speeds (up to 2 million operations per second), outperforming even Redis.
+
+
+Example usage in a route:
+
+
+```php
+use Illuminate\Support\Facades\Cache;
+
+
+Route::get('/time', function () {
+    Cache::store('octane')->remember('time', 5, function () {
+        return microtime(true);
+    });
+
+
+    return Cache::store('octane')->get('time');
+});
+```
+
+
+This caches the current time for 5 seconds using the Octane cache store, which invalidates and refreshes the cache accordingly.
+
+
+### Summary
+
+
+Using the Swoole Octane driver unlocks powerful features for Laravel applications:
+
+
+- Concurrent task execution with result collection.
+- Timers for running periodic tasks with second-level precision.
+- Ultra-fast caching with Swoole tables.
+
+
+Remember to ensure your database and infrastructure can handle the increased concurrency. Use these features responsibly to give your Laravel app *superpowers* not available before.
+
+
+
+
+Laravel Octane in Production
+Now that we know how to install and run Octane on our local machine, let's see how we can run it on servers.
+
+
+Similar to running it locally, we need to ensure the Swoole PHP extension is installed and install Octane via Composer. We will also need to run the Octane server as a daemon on our VPS and configure Nginx to serve our application through the Octane server instead of the regular PHP-FPM.
+
+
+Let's get started.
+
+
+First, SSH into your VPS. For a better understanding of what we are doing in this lesson, I recommend watching the *Servers for Laravel* Laracasts course. It will help you understand how to run servers in production under Nginx and PHP-FPM. All we will do here is convert the site to use Octane instead of PHP-FPM.
+
+
+Once inside the VPS, switch to the site system user and pull from your Git repository, then install Octane via Composer.
+
+
+```bash
+sudo su laracasts
+cd /home/laracasts/www
+git pull origin main
+composer install
+```
+
+
+Next, clear the terminal and install Octane by running:
+
+
+```bash
+php artisan octane:install
+```
+
+
+Choose **Swoole** from the options.
+
+
+After that, switch back to the root user to install the Swoole PHP extension.
+
+
+First, add the OpenSwoole apt repository:
+
+
+```bash
+apt install software-properties-common
+add-apt-repository ppa:openswoole/ppa
+apt update
+```
+
+
+Then install OpenSwoole:
+
+
+```bash
+apt install php8.1-openswoole
+```
+
+
+All done.
+
+
+## Creating the Octane Daemon with Supervisor
+
+
+Now let's create the Octane daemon using Supervisor.
+
+
+```bash
+cd /etc/supervisor/conf.d
+sudo nano octane-laracasts.conf
+```
+
+
+Inside the file, add the following configuration:
+
+
+```ini
+[program:octane-laracasts]
+command=php /home/laracasts/www/artisan octane:start --server=swoole --port=9501
+user=laracasts
+numprocs=1
+autostart=true
+autorestart=true
+stderr_logfile=/home/laracasts/www/storage/logs/octane.log
+stdout_logfile=/home/laracasts/www/storage/logs/octane.log
+```
+
+
+This defines a program called `octane-laracasts` that runs the Octane server on port 9501. Logs are sent to `storage/logs/octane.log`. The program runs under the `laracasts` system user with one process.
+
+
+Save the file, then create the log file and set ownership:
+
+
+```bash
+touch /home/laracasts/www/storage/logs/octane.log
+chown laracasts:laracasts /home/laracasts/www/storage/logs/octane.log
+```
+
+
+Tell Supervisor to re-read its configuration files:
+
+
+```bash
+supervisorctl reread
+supervisorctl update
+```
+
+
+Verify the process status:
+
+
+```bash
+supervisorctl status octane-laracasts
+```
+
+
+You should see the process running without issues.
+
+
+The Swoole server will start multiple web workers and task workers for handling web requests and concurrent tasks. These processes are managed by the Swoole master process, which is managed by the Octane process, and the Octane process is now managed by Supervisor. If any process crashes, Supervisor will restart it automatically. Logs will be available in the `octane.log` file.
+
+
+## Configuring Nginx to Serve Through Octane
+
+
+Next, configure Nginx to serve your site through Octane.
+
+
+Open your Nginx site configuration file:
+
+
+```bash
+sudo nano /etc/nginx/sites-available/laracasts
+```
+
+
+Locate your main `server` block and update the `location` block handling PHP requests.
+
+
+Change the fallback from running the `index.php` file to a named location called `@octane`:
+
+
+```nginx
+location / {
+    try_files $uri $uri/ @octane;
+}
+```
+
+
+Create the named location `@octane`:
+
+
+```nginx
+location @octane {
+    set $suffix "";
+
+
+    if ($uri = "/index.php") {
+        set $suffix $is_args$args;
+    }
+
+
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Port $server_port;
+    proxy_http_version 1.1;
+
+
+    proxy_pass http://127.0.0.1:9501$suffix;
+}
+```
+
+
+This configuration sets necessary headers so the Octane server receives requests as expected. It also handles query strings correctly.
+
+
+Remove any old PHP-FPM `location` blocks that are no longer needed.
+
+
+Save the file and reload Nginx:
+
+
+```bash
+sudo service nginx reload
+```
+
+
+If you encounter errors, check the Nginx status and fix any typos, such as in the `try_files` directive.
+
+
+Once Nginx reloads successfully, visit your website in the browser. You should see the JSON dump of the worker state class, indicating the application is running behind Octane.
+
+
+---
+
+
+I know some of these Nginx configurations can be quite confusing, but you don't need to worry about them for now. You can find the recommended Nginx configuration in the official Laravel documentation. You may copy it as is to run Octane.
+
+
+I'll add a deep dive on Nginx configurations to my list for a future Laracasts course.
+
+
+For now, that's the end of the Octane course on Laracasts. I hope to see you in the next course.

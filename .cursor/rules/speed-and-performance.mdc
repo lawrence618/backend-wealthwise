@@ -1,0 +1,564 @@
+---
+description: Comprehensive Laravel performance optimization standards based on Laracasts documentation covering database, caching, queues, and server optimization
+globs: backend-laravel-ww/**/*.php, backend-laravel-ww/**/*.blade.php, backend-laravel-ww/config/**/*.php
+alwaysApply: true
+---
+
+# Laravel Speed and Performance Standards
+
+This document establishes comprehensive performance optimization standards for Laravel applications based on best practices from Laracasts documentation and Laravel community standards.
+
+## **Core Performance Principles**
+
+- **Measure First**: Always measure performance before optimizing
+- **Database Optimization**: Optimize queries and database interactions
+- **Caching Strategy**: Implement comprehensive caching at multiple levels
+- **Queue Heavy Operations**: Use queues for time-consuming tasks
+- **Memory Management**: Minimize memory usage and prevent leaks
+- **Server Optimization**: Use appropriate server configurations and tools
+
+## **Performance Measurement and Monitoring**
+
+### **Laravel Debug Bar (Development)**
+- **Install Laravel Debug Bar** for development environment only
+- **Monitor key metrics**: Request duration, query count, memory usage, model count
+- **Target performance**: Request duration < 200ms, preferably < 100ms
+- **Watch for N+1 queries** and excessive model loading
+
+```bash
+# Install Laravel Debug Bar (dev only)
+composer require barryvdh/laravel-debugbar --dev
+```
+
+### **Key Metrics to Monitor**
+```php
+// ✅ DO: Monitor these metrics in Laravel Debug Bar
+- Request Duration: < 200ms (ideally < 100ms)
+- Query Count: Minimize database queries
+- Query Time: Each query should be fast
+- Memory Usage: Monitor for memory leaks
+- Model Count: Track loaded Eloquent models
+```
+
+### **Production Monitoring**
+- **Use APM tools** like New Relic, DataDog, or Laravel Telescope
+- **Monitor database performance** with query logs
+- **Set up alerts** for slow queries and high memory usage
+- **Track response times** and error rates
+
+## **Database Performance Optimization**
+
+### **Query Optimization**
+```php
+// ✅ DO: Use eager loading to prevent N+1 queries
+$users = User::with(['company', 'posts'])->get();
+
+// ❌ DON'T: Cause N+1 queries
+$users = User::all();
+foreach ($users as $user) {
+    echo $user->company->name; // N+1 query
+}
+```
+
+### **Select Only Required Columns**
+```php
+// ✅ DO: Select only needed columns
+$posts = Post::select('id', 'title', 'slug', 'published_at', 'author_id')
+    ->with('author:id,name')
+    ->orderBy('published_at', 'desc')
+    ->get();
+
+// ❌ DON'T: Select all columns when not needed
+$posts = Post::with('author')->get(); // Loads all columns
+```
+
+### **Database Indexes**
+```php
+// ✅ DO: Add indexes for frequently queried columns
+Schema::table('users', function (Blueprint $table) {
+    $table->index('name');
+    $table->index('email');
+    $table->index(['status', 'created_at']); // Composite index
+});
+
+// ✅ DO: Add indexes for foreign keys
+Schema::table('posts', function (Blueprint $table) {
+    $table->index('user_id');
+    $table->index('category_id');
+});
+```
+
+### **Query Optimization Techniques**
+```php
+// ✅ DO: Use conditional aggregates for totals
+$totals = Feature::toBase()
+    ->selectRaw("
+        COUNT(CASE WHEN status = 'requested' THEN 1 END) AS requested,
+        COUNT(CASE WHEN status = 'planned' THEN 1 END) AS planned,
+        COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed
+    ")
+    ->first();
+
+// ✅ DO: Use subqueries for complex relationships
+public function scopeWithLastLogin($query)
+{
+    $query->addSelect(['last_login_id' => Login::select('id')
+        ->whereColumn('user_id', 'users.id')
+        ->orderByDesc('created_at')
+        ->limit(1)
+    ])->with('lastLogin');
+}
+```
+
+### **Pagination and Chunking**
+```php
+// ✅ DO: Use pagination for large datasets
+$users = User::with('company')->paginate(15);
+
+// ✅ DO: Use chunking for processing large datasets
+User::chunk(1000, function ($users) {
+    foreach ($users as $user) {
+        // Process user
+    }
+});
+```
+
+## **Caching Strategy**
+
+### **Application-Level Caching**
+```php
+// ✅ DO: Cache expensive operations
+$posts = Cache::remember('featured_posts', 3600, function () {
+    return Post::with('user')
+        ->featured()
+        ->latest()
+        ->take(10)
+        ->get();
+});
+
+// ✅ DO: Cache query results
+$userStats = Cache::remember("user_stats_{$userId}", 1800, function () use ($userId) {
+    return User::withCount(['posts', 'comments'])
+        ->find($userId);
+});
+```
+
+### **Cache Configuration**
+```php
+// config/cache.php - Use Redis for production
+'default' => env('CACHE_DRIVER', 'redis'),
+
+'stores' => [
+    'redis' => [
+        'driver' => 'redis',
+        'connection' => 'cache',
+        'lock_connection' => 'default',
+    ],
+],
+```
+
+### **Cache Tags and Invalidation**
+```php
+// ✅ DO: Use cache tags for related data
+Cache::tags(['posts', 'users'])->put('key', $value, 3600);
+
+// ✅ DO: Invalidate related cache when data changes
+Cache::tags(['posts'])->flush();
+```
+
+### **Model Caching**
+```php
+// ✅ DO: Cache model attributes that don't change often
+class User extends Model
+{
+    public function getFullNameAttribute()
+    {
+        return Cache::remember("user_full_name_{$this->id}", 3600, function () {
+            return "{$this->first_name} {$this->last_name}";
+        });
+    }
+}
+```
+
+## **Queue System for Performance**
+
+### **Queue Configuration**
+```php
+// config/queue.php - Use Redis for production
+'default' => env('QUEUE_CONNECTION', 'redis'),
+
+'connections' => [
+    'redis' => [
+        'driver' => 'redis',
+        'connection' => 'default',
+        'queue' => env('REDIS_QUEUE', 'default'),
+        'retry_after' => 90,
+        'block_for' => null,
+    ],
+],
+```
+
+### **Job Implementation**
+```php
+// ✅ DO: Use queues for heavy operations
+class SendWelcomeEmail implements ShouldQueue
+{
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    
+    public function handle(): void
+    {
+        // Email sending logic
+        Mail::to($this->user)->send(new WelcomeEmail($this->user));
+    }
+}
+
+// Dispatch job
+SendWelcomeEmail::dispatch($user);
+```
+
+### **Queue Monitoring**
+```bash
+# Monitor queue workers
+php artisan queue:work --verbose
+
+# Monitor failed jobs
+php artisan queue:failed
+
+# Retry failed jobs
+php artisan queue:retry all
+```
+
+## **Laravel Octane for High Performance**
+
+### **Octane Installation and Configuration**
+```bash
+# Install Octane
+composer require laravel/octane
+php artisan octane:install
+
+# Choose Swoole or RoadRunner
+# Swoole is recommended for better performance
+```
+
+### **Octane Configuration**
+```php
+// config/octane.php
+'server' => env('OCTANE_SERVER', 'swoole'),
+
+'swoole' => [
+    'options' => [
+        'host' => '0.0.0.0',
+        'port' => 8000,
+        'swoole' => [
+            'worker_num' => swoole_cpu_num(),
+            'max_request' => 1000,
+        ],
+    ],
+],
+```
+
+### **Octane Best Practices**
+```php
+// ✅ DO: Avoid storing data in global scope
+// ❌ DON'T: Store request-specific data in singletons
+class BadService
+{
+    protected static $data = []; // Memory leak in Octane
+}
+
+// ✅ DO: Use Octane events to reset state
+Octane::tick('1s', function () {
+    // Reset state every second
+});
+```
+
+### **Memory Management in Octane**
+```php
+// ✅ DO: Clear state between requests
+Octane::tick('1s', function () {
+    // Clear caches or reset counters
+});
+
+// ✅ DO: Use proper service binding
+$this->app->singleton(Service::class, function ($app) {
+    return new Service(function () use ($app) {
+        return $app->make('request'); // Resolve current request
+    });
+});
+```
+
+## **Server and Infrastructure Optimization**
+
+### **PHP Configuration**
+```ini
+; php.ini optimizations
+opcache.enable=1
+opcache.memory_consumption=256
+opcache.max_accelerated_files=20000
+opcache.validate_timestamps=0
+opcache.save_comments=0
+opcache.enable_file_override=1
+
+; Memory and execution limits
+memory_limit=512M
+max_execution_time=30
+max_input_time=60
+```
+
+### **Web Server Configuration (Nginx)**
+```nginx
+# nginx.conf optimizations
+server {
+    listen 80;
+    server_name example.com;
+    root /var/www/html/public;
+    index index.php;
+
+    # Gzip compression
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml;
+
+    # Static file caching
+    location ~* \.(jpg|jpeg|png|gif|ico|css|js)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # PHP-FPM configuration
+    location ~ \.php$ {
+        fastcgi_pass unix:/var/run/php/php8.2-fpm.sock;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+}
+```
+
+### **Load Balancing Configuration**
+```yaml
+# Load balancer configuration
+upstream laravel_backend {
+    server 10.0.1.10:8000;
+    server 10.0.1.11:8000;
+    server 10.0.1.12:8000;
+}
+
+server {
+    listen 80;
+    location / {
+        proxy_pass http://laravel_backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+    }
+}
+```
+
+## **Memory Optimization**
+
+### **Minimize Memory Usage**
+```php
+// ✅ DO: Select only needed columns
+$users = User::select('id', 'name', 'email')->get();
+
+// ✅ DO: Use chunking for large datasets
+User::chunk(1000, function ($users) {
+    foreach ($users as $user) {
+        // Process user
+    }
+});
+
+// ✅ DO: Use lazy collections for large datasets
+User::lazy()->each(function ($user) {
+    // Process user
+});
+```
+
+### **Avoid Memory Leaks**
+```php
+// ✅ DO: Clear large variables when done
+$largeData = collect(range(1, 1000000));
+// Process data
+unset($largeData);
+
+// ✅ DO: Use generators for large datasets
+function generateUsers()
+{
+    foreach (User::lazy() as $user) {
+        yield $user;
+    }
+}
+```
+
+## **API Performance Optimization**
+
+### **API Response Optimization**
+```php
+// ✅ DO: Use API Resources for consistent responses
+class PostResource extends JsonResource
+{
+    public function toArray($request): array
+    {
+        return [
+            'id' => $this->id,
+            'title' => $this->title,
+            'content' => $this->content,
+            'author' => new UserResource($this->whenLoaded('user')),
+            'created_at' => $this->created_at->toISOString(),
+        ];
+    }
+}
+
+// ✅ DO: Use pagination for large datasets
+return PostResource::collection(Post::paginate(15));
+```
+
+### **API Caching**
+```php
+// ✅ DO: Cache API responses
+Route::get('/api/posts', function () {
+    return Cache::remember('api_posts', 300, function () {
+        return PostResource::collection(Post::with('user')->get());
+    });
+});
+```
+
+## **Performance Testing**
+
+### **Database Query Testing**
+```php
+// ✅ DO: Test for N+1 queries
+it('loads posts with users efficiently', function () {
+    Post::factory()->count(10)->create();
+    
+    $this->assertDatabaseQueryCount(2, function () {
+        $response = $this->get('/posts');
+        $response->assertStatus(200);
+    });
+});
+```
+
+### **Performance Benchmarks**
+```php
+// ✅ DO: Test response times
+it('responds within acceptable time', function () {
+    $startTime = microtime(true);
+    
+    $response = $this->get('/posts');
+    
+    $endTime = microtime(true);
+    $executionTime = $endTime - $startTime;
+    
+    expect($executionTime)->toBeLessThan(0.2); // 200ms
+});
+```
+
+## **Production Performance Checklist**
+
+### **Database Optimization**
+- [ ] All foreign keys have indexes
+- [ ] Frequently queried columns have indexes
+- [ ] Composite indexes for multi-column queries
+- [ ] Query optimization using Laravel Debug Bar
+- [ ] N+1 query issues resolved
+- [ ] Database connection pooling configured
+
+### **Caching Strategy**
+- [ ] Redis configured for production
+- [ ] Application-level caching implemented
+- [ ] Query result caching where appropriate
+- [ ] Cache invalidation strategy in place
+- [ ] Static file caching configured
+
+### **Queue System**
+- [ ] Heavy operations moved to queues
+- [ ] Queue workers running and monitored
+- [ ] Failed job handling configured
+- [ ] Queue monitoring in place
+
+### **Server Configuration**
+- [ ] OPcache enabled and optimized
+- [ ] PHP-FPM configured for performance
+- [ ] Nginx/Apache optimized
+- [ ] Gzip compression enabled
+- [ ] Static file caching configured
+
+### **Laravel Octane (Optional)**
+- [ ] Octane installed and configured
+- [ ] Swoole or RoadRunner running
+- [ ] Memory leaks prevented
+- [ ] State management handled properly
+
+### **Monitoring and Alerting**
+- [ ] Performance monitoring tools configured
+- [ ] Database query monitoring
+- [ ] Memory usage monitoring
+- [ ] Response time alerting
+- [ ] Error rate monitoring
+
+## **Performance Optimization Tools**
+
+### **Development Tools**
+```bash
+# Laravel Debug Bar
+composer require barryvdh/laravel-debugbar --dev
+
+# Laravel Telescope (for debugging)
+composer require laravel/telescope --dev
+
+# Laravel Octane
+composer require laravel/octane
+```
+
+### **Production Tools**
+```bash
+# Redis for caching and queues
+sudo apt-get install redis-server
+
+# OPcache (usually included with PHP)
+# Configure in php.ini
+```
+
+### **Monitoring Tools**
+- **New Relic**: Application performance monitoring
+- **DataDog**: Infrastructure and application monitoring
+- **Laravel Telescope**: Application debugging and monitoring
+- **Laravel Horizon**: Queue monitoring and management
+
+## **Performance Best Practices Summary**
+
+### **Database**
+- Use eager loading to prevent N+1 queries
+- Add appropriate indexes for frequently queried columns
+- Select only needed columns
+- Use pagination for large datasets
+- Optimize queries with conditional aggregates
+
+### **Caching**
+- Implement multi-level caching strategy
+- Cache expensive operations and query results
+- Use cache tags for related data invalidation
+- Configure appropriate cache drivers for production
+
+### **Queues**
+- Move heavy operations to background jobs
+- Use appropriate queue drivers (Redis recommended)
+- Monitor queue performance and failures
+- Implement proper error handling
+
+### **Server**
+- Enable and optimize OPcache
+- Configure web server for performance
+- Use load balancing for high availability
+- Monitor server resources and performance
+
+### **Application**
+- Minimize memory usage
+- Avoid memory leaks in long-running processes
+- Use appropriate data structures
+- Implement proper error handling
+
+---
+
+**Remember**: Performance optimization is an ongoing process. Always measure before and after optimizations, and focus on the bottlenecks that provide the most significant performance improvements. Regular monitoring and profiling are essential for maintaining optimal performance in production environments.

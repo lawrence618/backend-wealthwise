@@ -1,0 +1,1707 @@
+﻿Dispatching and Running Jobs
+When we interact with a web application, we expect all interactions to be fast. You click on a button and expect to see some kind of response within a couple of seconds maximum. If anything takes longer than that, you would immediately assume something is wrong.
+
+
+Programs have the same expectation. If we hit an API endpoint from a program, the program expects a response within a few seconds. As a developer, it's important to configure a proper timeout that terminates the request if it takes longer than a few seconds. Otherwise, the program may get stuck waiting for the endpoint to respond, which could affect the entire system.
+
+
+Waiting for things to happen is necessary, but in general, waiting too long for HTTP responses is bad for many reasons. If any task in our application requires a long time to finish, it's better to run that task asynchronously: respond to the HTTP request first, then do the work later.
+
+
+That's what this series is all about. I'll show you how to run tasks asynchronously in Laravel.
+
+
+## Creating and Running Jobs in Laravel
+
+
+Laravel ships with a high-performance queue system that allows us to run tasks asynchronously, monitor them, and handle failures.
+
+
+Here, we have a fresh Laravel application. We start by creating a task, or in Laravel terms, a **job**.
+
+
+To create a job, open the terminal and run:
+
+
+```bash
+php artisan make:job SendWelcomeEmail
+```
+
+
+This command creates a job named `SendWelcomeEmail`. In your project, under the `app` directory, you will find a `Jobs` directory containing the newly created job.
+
+
+Every job created by the Artisan command has two methods:
+
+
+- A constructor
+- A `handle` method
+
+
+Inside the `handle` method, you put all the business logic for your job. For example, this job sends an email. Since this is just an example, we use PHP's `sleep` function to simulate work being done:
+
+
+```php
+public function handle()
+{
+    sleep(3); // Simulate work for 3 seconds
+    \Log::info('SendWelcomeEmail job ran.');
+}
+```
+
+
+Now that the job is ready, let's run it in the default route that comes with a fresh Laravel application.
+
+
+Open the `routes/web.php` file and call the job like this:
+
+
+```php
+use App\Jobs\SendWelcomeEmail;
+
+
+Route::get('/', function () {
+    $job = new SendWelcomeEmail();
+    $job->handle();
+    return 'Job executed';
+});
+```
+
+
+Visiting this route in the browser will cause the page to load for three seconds before responding, because the job runs synchronously.
+
+
+## Configuring the Queue
+
+
+To run the job asynchronously, we need to send it to the queue. Before that, configure the queue driver.
+
+
+Open the `config/queue.php` configuration file. You will see multiple queue connections such as:
+
+
+- `database`
+- `beanstalkd`
+- `sqs`
+- `redis`
+
+
+These are different storage drivers that Laravel queues support. In this example, we will use the **database** queue driver.
+
+
+### Setting up the Database Queue Driver
+
+
+To use the database driver, you need to create a `jobs` table where queued jobs will be stored.
+
+
+Run the following Artisan command to create the migration:
+
+
+```bash
+php artisan queue:table
+```
+
+
+Then migrate the database:
+
+
+```bash
+php artisan migrate
+```
+
+
+After migrating, you should see the `jobs` table in your database.
+
+
+## Dispatching Jobs to the Queue
+
+
+Now, instead of calling the `handle` method directly, dispatch the job to the queue using the `dispatch` helper:
+
+
+```php
+use App\Jobs\SendWelcomeEmail;
+
+
+Route::get('/', function () {
+    dispatch(new SendWelcomeEmail());
+    return 'Job dispatched';
+});
+```
+
+
+Make sure your `.env` file has the queue connection set to `database`:
+
+
+```
+QUEUE_CONNECTION=database
+```
+
+
+Visiting this route now will immediately return a response without waiting for three seconds because the job is dispatched to the queue instead of running synchronously.
+
+
+If you check the `storage/logs/laravel.log` file, you will not see the log entry yet because the job hasn't run.
+
+
+Checking the `jobs` table in the database will show the job stored there, including the payload with the job class name.
+
+
+## Running the Queue Worker
+
+
+To process jobs in the background, you need to start a queue worker. A worker is a PHP process that scans the queue storage (in this case, the database) and runs any jobs it finds.
+
+
+Start the worker by running:
+
+
+```bash
+php artisan queue:work
+```
+
+
+Once started, the worker will scan the database, find the dispatched job, and run it immediately.
+
+
+If you dispatch multiple jobs by visiting the route multiple times, the worker will process these jobs one by one.
+
+
+---
+
+
+So far, you have learned how to:
+
+
+- Create a job
+- Dispatch it to the queue
+- Configure the queue connection
+- Start a queue worker to process jobs in the background
+
+
+In the next episode, we will explore additional configurations available in the Laravel queue system.
+
+
+
+
+Configuring Jobs
+In the previous episode, we created a `SendWelcomeEmail` job and learned how to dispatch it to the queue. Now, let's explore various ways to configure this job.
+
+
+## Configuring Job Delay
+
+
+You can delay job processing by calling the `delay` method after dispatching the job:
+
+
+```php
+SendWelcomeEmail::dispatch($user)->delay(5);
+```
+
+
+This makes the worker wait 5 seconds before processing the job.
+
+
+To test this, start a worker:
+
+
+```bash
+php artisan queue:work
+```
+
+
+Dispatch the job by visiting the route. The worker will wait 5 seconds before picking up and processing the job.
+
+
+Remove the delay method when done.
+
+
+## Setting Job Timeout
+
+
+You can set a timeout on the job to terminate it if it runs too long. In the job class, define a public property `$timeout`:
+
+
+```php
+public $timeout = 1;
+```
+
+
+This terminates the job if it doesn't finish within 1 second, useful to prevent jobs from hanging due to unresponsive third-party services.
+
+
+Test by starting the worker and dispatching the job. The job will be terminated after 1 second and marked as failed.
+
+
+## Configuring Job Retries
+
+
+By default, a job is considered failed after one attempt. You can increase retries by defining a public `$tries` property:
+
+
+```php
+public $tries = 3;
+```
+
+
+This lets the worker retry the job 3 times before marking it as failed.
+
+
+Simulate failure by throwing an exception in the job's `handle` method.
+
+
+Test by dispatching the job and observing retries.
+
+
+## Retrying Jobs Until a Specific Time
+
+
+Instead of retrying a fixed number of times, you can retry until a certain time by adding a `retryUntil` method:
+
+
+```php
+public function retryUntil()
+{
+    return now()->addMinute();
+}
+```
+
+
+Set `$tries` to `-1` to allow unlimited retries until the expiration.
+
+
+Test by dispatching the job and observing retries for up to 1 minute.
+
+
+## Adding Backoff Between Retries
+
+
+To wait between retries, define a `$backoff` property:
+
+
+```php
+public $backoff = 2; // seconds
+```
+
+
+This makes the worker wait 2 seconds between retries instead of retrying immediately.
+
+
+Test by dispatching the job and observing the delay between retries.
+
+
+## Processing Multiple Jobs Concurrently
+
+
+A worker processes one job at a time. If you dispatch many jobs (e.g., 100), the worker will process them sequentially, which can be slow.
+
+
+To speed up processing, start multiple workers in separate terminal tabs:
+
+
+```bash
+php artisan queue:work
+```
+
+
+Each worker will process jobs concurrently, reducing total processing time.
+
+
+## Prioritizing Jobs with Queues
+
+
+Jobs are processed FIFO (first-in, first-out). To prioritize certain jobs (e.g., payment processing over welcome emails), dispatch them to different queues.
+
+
+Dispatch a job to a specific queue:
+
+
+```php
+ProcessPayment::dispatch($payment)->onQueue('payments');
+```
+
+
+Start a worker to process multiple queues with priority:
+
+
+```bash
+php artisan queue:work --queue=payments,default
+```
+
+
+The worker processes jobs from the `payments` queue first, then the `default` queue.
+
+
+## Summary
+
+
+- Use `delay` to postpone job processing.
+- Set `$timeout` to prevent jobs from running too long.
+- Configure `$tries` and `retryUntil` for retry behavior.
+- Use `$backoff` to add delay between retries.
+- Run multiple workers to process jobs concurrently.
+- Use multiple queues and prioritize them to control job processing order.
+
+
+In the next episode, we will explore how to handle job failures effectively.
+
+
+
+
+
+
+Handling Attempts & Failures
+Dispatching jobs to the queue isn't a fire-and-forget kind of operation. We need to monitor our jobs and handle failures. While designing jobs, it's important to keep in mind that a job may fail. For example, if a job sends an email and the email provider's API goes down temporarily, an exception will be thrown and the job will fail.
+
+
+It's a good idea to configure automatic retrying so Laravel retries the job a number of times. We do this by using the `tries` public property on the job class to specify how many times the job should retry. For example, setting `tries` to 3 will make Laravel retry the job three times.
+
+
+When a job attempt fails, Laravel releases the job back to the queue. If the queue is empty, a worker may immediately pick up the released job to run it again. However, sometimes we want to wait between retries, such as when waiting for a mailing provider to recover from a temporary outage. For this, we can configure a backoff.
+
+
+## Configuring Backoff
+
+
+To configure a backoff, add a public property called `backoff` to the job class. For example:
+
+
+```php
+public $backoff = 2;
+```
+
+
+This means when the job fails, the worker will wait two seconds before retrying it.
+
+
+You can also configure an exponential backoff by providing an array of values:
+
+
+```php
+public $backoff = [2, 3, 10];
+```
+
+
+In this case, the worker waits:
+
+
+- 2 seconds after the first attempt,
+- 3 seconds after the second attempt,
+- 10 seconds after the third attempt and for all subsequent attempts.
+
+
+If the number of tries exceeds the number of backoff values, Laravel uses the last value for all future attempts.
+
+
+## Handling Persistent Failures
+
+
+If a job keeps failing even after retrying automatically, Laravel stores the failed job in a database table for inspection and manual retry later.
+
+
+For example, if you configure the job to try only once:
+
+
+```php
+public $tries = 1;
+```
+
+
+and then start a worker:
+
+
+```bash
+php artisan queue:work
+```
+
+
+dispatching the job will cause it to fail after one attempt. The failed job is stored in the `failed_jobs` database table.
+
+
+You can manually retry a failed job by running:
+
+
+```bash
+php artisan queue:retry {job-id}
+```
+
+
+where `{job-id}` is the job's unique ID from the failed jobs table. Laravel will push the job back to the queue for another attempt.
+
+
+## Manually Releasing Jobs Back to the Queue
+
+
+Retrying a job doesn't always have to be due to an exception. Sometimes, you may want to release a job back to the queue to be retried later. For example, if a job makes an HTTP request to a rate-limited service and hits the limit, you want to release the job back to the queue to retry when the rate limiter allows more requests.
+
+
+You can call the `release` method inside the job class to do this. The `release` method accepts a delay in seconds, overriding the backoff value:
+
+
+```php
+$this->release(30);
+```
+
+
+This releases the job back to the queue and prevents it from being retried before 30 seconds.
+
+
+For example, to test this with a shorter delay, you might use:
+
+
+```php
+$this->release(2);
+```
+
+
+and configure the job to try three times:
+
+
+```php
+public $tries = 3;
+```
+
+
+When running the worker and dispatching the job, the worker picks the job, releases it back to the queue, waits two seconds, and retries it. This cycle continues until the maximum number of tries is reached.
+
+
+Note that the job may be processed one extra time beyond the configured `tries` because the worker processes the job, then releases it, and on the next pick-up, it checks the tries count before running it again. If the tries limit is exceeded, the job is immediately marked as failed without running.
+
+
+## Difference Between Exception Retries and Manual Releases
+
+
+Laravel counts each retry attempt whether it is due to an exception thrown inside the job or because the job was manually released back to the queue.
+
+
+If you set:
+
+
+```php
+public $tries = 3;
+```
+
+
+the job can only be attempted three times total, regardless of the reason for retrying.
+
+
+Sometimes, it makes sense to allow a job to be retried as many times as needed when manually released, but limit retries due to exceptions.
+
+
+To handle this, you can configure the `maxExceptions` public property:
+
+
+```php
+public $maxExceptions = 2;
+```
+
+
+This means the job can be attempted 10 times in total (if `tries` is 10), but only 2 of those attempts can be due to exceptions.
+
+
+## Handling Maximum Exceptions
+
+
+For example, configure:
+
+
+```php
+public $tries = 10;
+public $maxExceptions = 2;
+```
+
+
+and in the job, release it back to the queue immediately for retries without exceptions.
+
+
+When running the worker and dispatching the job, it will retry 10 times because of manual releases.
+
+
+If you throw an exception instead, the job will only retry twice before being marked as failed.
+
+
+## Running Code on Job Failure
+
+
+Laravel also allows you to configure code to run when a job fails by implementing a `failed` method inside the job class:
+
+
+```php
+public function failed(Exception $exception)
+{
+    // Code to run when the job fails
+    \Log::error('Job failed: ' . $exception->getMessage());
+}
+```
+
+
+This method receives the exception that caused the failure. You can use it to log errors, notify developers, or perform cleanup.
+
+
+When a job fails after the allowed number of retries, Laravel runs this method automatically.
+
+
+---
+
+
+This approach ensures robust handling of queued jobs, with configurable retries, backoff strategies, manual release control, and failure handling.
+
+
+
+Dispatching Workflows
+So far, we've been pushing single jobs to the queue, but sometimes we want to push multiple jobs that are logically grouped together—often called a workflow. In Laravel, there are two types of queued workflows: **chains** and **batches**.
+
+
+## Chains
+
+
+A **chain** is a group of jobs that run sequentially, one after the other. For example, in a deployment workflow, you might dispatch three jobs that must be processed in order: pulling the repo, running tests, and deploying.
+
+
+To configure a chain:
+
+
+- Declare a variable `chain` as an array containing the jobs in order:
+
+
+```php
+$chain = [
+    new PullRepo,
+    new RunTests,
+    new Deploy,
+];
+```
+
+
+- Dispatch the chain using the `Bus` facade:
+
+
+```php
+use Illuminate\Support\Facades\Bus;
+
+
+Bus::chain($chain)->dispatch();
+```
+
+
+When dispatched:
+
+
+- If any job fails, the entire chain is removed from the queue and subsequent jobs do not run.
+- Each job waits for the previous one to finish before starting.
+
+
+You can test this by starting a queue worker (`php artisan queue:work`) and dispatching the chain. If you throw an exception in one of the jobs (e.g., `RunTests`), the following jobs will not run.
+
+
+## Batches
+
+
+A **batch** is a group of jobs that run in parallel without depending on each other.
+
+
+To dispatch a batch:
+
+
+- Use the `batch` method on the `Bus` facade, passing an array of jobs:
+
+
+```php
+$batch = Bus::batch([
+    new PullRepo('Project 1'),
+    new PullRepo('Project 2'),
+    new PullRepo('Project 3'),
+])->dispatch();
+```
+
+
+- Each job must use the `Batchable` trait:
+
+
+```php
+use Illuminate\Bus\Batchable;
+
+
+class PullRepo implements ShouldQueue
+{
+    use Batchable;
+    // ...
+}
+```
+
+
+- Publish and run the migration for the `job_batches` table:
+
+
+```bash
+php artisan queue:table
+php artisan migrate
+```
+
+
+- Start one or more queue workers to process the batch jobs.
+
+
+You can monitor batch status in the `job_batches` table, which tracks total jobs, pending jobs, failed jobs, and timestamps for dispatch, completion, or cancellation.
+
+
+### Handling Batch Failures
+
+
+- If a job in a batch fails, the entire batch is marked as canceled.
+- To prevent jobs from running after cancellation, add this check at the start of each job's `handle` method:
+
+
+```php
+public function handle()
+{
+    if ($this->batch()->cancelled()) {
+        return;
+    }
+
+
+    // Business logic here
+}
+```
+
+
+- This causes the worker to consider the job done and remove it from the queue if the batch is canceled.
+
+
+### Allowing Failures Without Canceling Batch
+
+
+- To allow individual job failures without canceling the entire batch, call `allowFailures()` before dispatching:
+
+
+```php
+Bus::batch([...])
+    ->allowFailures()
+    ->dispatch();
+```
+
+
+This way, the batch continues processing remaining jobs even if some fail.
+
+
+---
+
+
+Now that you understand how to dispatch queued workflows with chains and batches, the next step is configuring these workflows to handle complex situations, which will be covered in the next episode.
+
+
+
+
+Dispatching Workflows
+So far, we've been pushing single jobs to the queue, but sometimes we want to push multiple jobs that are logically grouped together—often called a workflow. In Laravel, there are two types of queued workflows: **chains** and **batches**.
+
+
+## Chains
+
+
+A **chain** is a group of jobs that run sequentially, one after the other. For example, in a deployment workflow, you might dispatch three jobs that must be processed in order: pulling the repo, running tests, and deploying.
+
+
+To configure a chain:
+
+
+- Declare a variable `chain` as an array containing the jobs in order:
+
+
+```php
+$chain = [
+    new PullRepo,
+    new RunTests,
+    new Deploy,
+];
+```
+
+
+- Dispatch the chain using the `Bus` facade:
+
+
+```php
+use Illuminate\Support\Facades\Bus;
+
+
+Bus::chain($chain)->dispatch();
+```
+
+
+When dispatched:
+
+
+- If any job fails, the entire chain is removed from the queue and subsequent jobs do not run.
+- Each job waits for the previous one to finish before starting.
+
+
+You can test this by starting a queue worker (`php artisan queue:work`) and dispatching the chain. If you throw an exception in one of the jobs (e.g., `RunTests`), the following jobs will not run.
+
+
+## Batches
+
+
+A **batch** is a group of jobs that run in parallel without depending on each other.
+
+
+To dispatch a batch:
+
+
+- Use the `batch` method on the `Bus` facade, passing an array of jobs:
+
+
+```php
+$batch = Bus::batch([
+    new PullRepo('Project 1'),
+    new PullRepo('Project 2'),
+    new PullRepo('Project 3'),
+])->dispatch();
+```
+
+
+- Each job must use the `Batchable` trait:
+
+
+```php
+use Illuminate\Bus\Batchable;
+
+
+class PullRepo implements ShouldQueue
+{
+    use Batchable;
+    // ...
+}
+```
+
+
+- Publish and run the migration for the `job_batches` table:
+
+
+```bash
+php artisan queue:table
+php artisan migrate
+```
+
+
+- Start one or more queue workers to process the batch jobs.
+
+
+You can monitor batch status in the `job_batches` table, which tracks total jobs, pending jobs, failed jobs, and timestamps for dispatch, completion, or cancellation.
+
+
+### Handling Batch Failures
+
+
+- If a job in a batch fails, the entire batch is marked as canceled.
+- To prevent jobs from running after cancellation, add this check at the start of each job's `handle` method:
+
+
+```php
+public function handle()
+{
+    if ($this->batch()->cancelled()) {
+        return;
+    }
+
+
+    // Business logic here
+}
+```
+
+
+- This causes the worker to consider the job done and remove it from the queue if the batch is canceled.
+
+
+### Allowing Failures Without Canceling Batch
+
+
+- To allow individual job failures without canceling the entire batch, call `allowFailures()` before dispatching:
+
+
+```php
+Bus::batch([...])
+    ->allowFailures()
+    ->dispatch();
+```
+
+
+This way, the batch continues processing remaining jobs even if some fail.
+
+
+---
+
+
+Now that you understand how to dispatch queued workflows with chains and batches, the next step is configuring these workflows to handle complex situations, which will be covered in the next episode.
+
+
+
+
+More Complex Workflows
+There might be situations where we want to execute some code when any of the drops in a workflow—whether a chain or a patch—fail. For this, we can use the `catch` method.
+
+
+Before calling the `dispatch` method on a patch or chain, we call the `catch` method, which accepts a closure. This closure receives two arguments: the patch (or chain) instance and the exception thrown by the failed drop. Any code inside this closure will be executed whenever any drop in the patch or chain fails.
+
+
+We can also configure the queue and connection for dispatching drops using the `onQueue` and `onConnection` methods. For example:
+
+
+```php
+$patch->onQueue('deployments')
+      ->onConnection('database')
+      ->dispatch();
+```
+
+
+All three methods—`catch`, `onQueue`, and `onConnection`—can be used on both patches and chains.
+
+
+## Running Code After Drops Complete
+
+
+To run code after all drops in a patch have completed successfully, use the `then` method:
+
+
+```php
+$patch->then(function ($patch) {
+    // Runs after all drops complete successfully
+});
+```
+
+
+The closure receives the patch instance.
+
+
+If you want to run code after all drops have run, regardless of success or failure, use the `finally` method:
+
+
+```php
+$patch->finally(function ($patch) {
+    // Runs after patch finishes, even if some drops failed
+});
+```
+
+
+## Nesting Chains and Patches
+
+
+Laravel allows dispatching a chain within a patch. To do this, inside the patch's array of drops, include an array representing the chain:
+
+
+```php
+$patch = Patch::make([
+    [
+        PullRepo::make('project-one'),
+        RunTests::make('project-one'),
+        Deploy::make('project-one'),
+    ],
+    [
+        PullRepo::make('project-two'),
+        RunTests::make('project-two'),
+        Deploy::make('project-two'),
+    ],
+]);
+
+
+$patch->dispatch();
+```
+
+
+When dispatched, workers execute both chains in parallel, but drops inside each chain run sequentially.
+
+
+Similarly, you can dispatch a patch inside a chain. For example:
+
+
+```php
+$chain = Chain::make([
+    Deploy::make(),
+    function () {
+        Patch::make([
+            DropOne::make(),
+            DropTwo::make(),
+        ])->dispatch();
+    },
+]);
+
+
+$chain->dispatch();
+```
+
+
+Here, the `Deploy` drop runs first, then the closure dispatches a patch to the queue.
+
+
+This flexibility opens the door to many complex and interesting workflows.
+
+
+I hope you find this as impressive as I do.
+
+
+Controlling and Limiting Jobs
+Have you ever heard the term *race condition*? It describes a situation where two or more processes try to modify the same resource simultaneously. For example, consider a job that deploys an update to a project. Deployment involves several changes to the file system. If two instances of this job run concurrently on different workers, both will try to update the same files at the same time, causing a race condition.
+
+
+To see this in action, start multiple workers:
+
+
+```bash
+php artisan queue:work
+php artisan queue:work
+```
+
+
+Then dispatch the job twice by hitting the route two times. You’ll notice both workers pick up the jobs and process them simultaneously. Checking the log file shows that job two started right after job one started and finished right after job one finished, confirming concurrent execution.
+
+
+## Preventing Race Conditions with Locks
+
+
+To prevent race conditions, Laravel provides atomic locks. In your deploy job, you can create a lock using the cache facade:
+
+
+```php
+use Illuminate\Support\Facades\Cache;
+
+
+public function handle()
+{
+    Cache::lock('deployments')->block(10, function () {
+        // Deployment logic here
+    });
+}
+```
+
+
+Here, `Cache::lock('deployments')` creates a lock named "deployments". The `block` method tries to acquire the lock for up to 10 seconds. If it fails, an exception is thrown. The closure contains the code that runs only if the lock is successfully acquired.
+
+
+After implementing this, start two workers again and dispatch the job twice. This time, the logs will show that job one completes before job two starts, ensuring no concurrent execution.
+
+
+## Using Redis Concurrency Limiter
+
+
+Alternatively, you can use Redis concurrency limiter for more flexibility:
+
+
+```php
+use Illuminate\Support\Facades\Redis;
+
+
+public function handle()
+{
+    Redis::funnel('deployments')
+        ->limit(5)
+        ->block(10)
+        ->then(function () {
+            // Deployment logic here
+        });
+}
+```
+
+
+This limits concurrency to 5 instances of the job running simultaneously. The `block(10)` method waits up to 10 seconds to acquire the lock. The closure runs only when the lock is acquired.
+
+
+## Rate Limiting with Redis Throttle
+
+
+Laravel also offers a rate limiter specialized for controlling how many jobs can run within a time window. Replace `funnel` with `throttle`:
+
+
+```php
+Redis::throttle('deployments')
+    ->allow(10)
+    ->every(60)
+    ->then(function () {
+        // Deployment logic here
+    });
+```
+
+
+This allows only 10 deployments every 60 seconds.
+
+
+## Using Middleware to Prevent Overlapping Jobs
+
+
+Another way to control concurrency is by using the `withoutOverlapping` middleware in your job class. This middleware prevents a job from running if another instance is already in progress.
+
+
+Implement a `middleware` method in your job class:
+
+
+```php
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+
+
+public function middleware()
+{
+    return [new WithoutOverlapping('deployments', 10)];
+}
+```
+
+
+The first argument is the lock key, and the second is the release delay in seconds. Unlike locks or Redis limiters, this middleware does not block execution but releases the job back to the queue if another instance is running. The job will be retried after the specified delay.
+
+
+---
+
+
+These tools help you manage concurrency and avoid race conditions in Laravel jobs, ensuring your application runs reliably even when multiple workers process jobs simultaneously.
+
+
+
+
+More Job Configurations
+In a previous episode, we explored the `withoutOverlapping` job middleware, which prevents multiple instances of the same job from running simultaneously by releasing duplicate jobs back to the queue. However, this approach can still result in multiple instances of the same job existing in the queue, even if they don't run concurrently.
+
+
+## Preventing Duplicate Jobs in the Queue
+
+
+To prevent multiple instances of the same job from being added to the queue, Laravel provides the `ShouldBeUnique` interface. Implementing this interface on your job class ensures that only one instance of that job exists in the queue at any time.
+
+
+```php
+use Illuminate\Contracts\Queue\ShouldBeUnique;
+
+
+class YourJob implements ShouldBeUnique
+{
+    // Job implementation...
+}
+```
+
+
+When dispatching the job multiple times, Laravel detects the interface and prevents duplicate entries in the queue.
+
+
+### Customizing the Unique Key
+
+
+By default, Laravel uses the job class name as the unique key. To customize this, implement the `uniqueId` method in your job class:
+
+
+```php
+public function uniqueId()
+{
+    return 'deployments';
+}
+```
+
+
+Under the hood, Laravel creates a lock based on this key to prevent duplicates.
+
+
+### Configuring Lock Expiration
+
+
+The unique lock is released automatically when the job finishes processing. However, if the lock isn't released (e.g., due to a failure), future dispatches may be ignored indefinitely.
+
+
+To prevent this, implement the `uniqueFor` method to specify how long the lock should live (in seconds):
+
+
+```php
+public function uniqueFor()
+{
+    return 60; // Lock expires after 60 seconds
+}
+```
+
+
+This ensures the lock expires even if not explicitly released.
+
+
+## Preventing Dispatch Until Processing Starts
+
+
+If you want to prevent dispatching a duplicate job until the existing instance *starts* processing (instead of finishing), implement the `ShouldBeUniqueUntilProcessing` interface instead:
+
+
+```php
+use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
+
+
+class YourJob implements ShouldBeUniqueUntilProcessing
+{
+    // Job implementation...
+}
+```
+
+
+## Throttling Exceptions Middleware
+
+
+Another useful middleware is the `ThrottlesExceptions` middleware, which acts as a circuit breaker around your job. It delays processing if the job fails too often consecutively.
+
+
+You can configure how many consecutive failures are allowed before the middleware releases the job back to the queue immediately upon worker pickup.
+
+
+This is especially helpful when your job interacts with a third-party service that may be temporarily down. By preventing the job from running after repeated failures, you avoid overwhelming the service and give it time to recover.
+
+
+Example:
+
+
+```php
+public function middleware()
+{
+    return [new ThrottlesExceptions(10)];
+}
+```
+
+
+This configuration stops the job from running if it fails 10 times in a row.
+
+
+## Summary
+
+
+- Use `ShouldBeUnique` to prevent duplicate jobs in the queue.
+- Customize the unique key with `uniqueId`.
+- Set lock expiration with `uniqueFor` to avoid stale locks.
+- Use `ShouldBeUniqueUntilProcessing` to prevent dispatch until processing starts.
+- Apply `ThrottlesExceptions` middleware to delay job processing after repeated failures, protecting dependent services.
+
+
+For real-world examples and deeper insights, check out the ebook *Laravel Queues in Action* at learnlaravelqueues.com.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Designing Reliable Jobs
+When it comes to best practices, there are several things to consider while designing and dispatching reliable queue jobs.
+
+
+## Dispatching Jobs Inside Database Transactions
+
+
+Dispatching a job inside a database transaction can cause issues. For example, if you dispatch a "send welcome email" job inside a transaction, the job will be dispatched before the transaction commits. If a worker picks up the job immediately, it may query the database before the transaction has committed, resulting in null or inconsistent data.
+
+
+To solve this, use the `afterCommit` method when dispatching the job:
+
+
+```php
+SendWelcomeEmail::dispatch()->afterCommit();
+```
+
+
+This delays dispatching the job until after the transaction commits. It also ensures that if the transaction is rolled back, the job will not be dispatched.
+
+
+You can enforce this behavior globally by updating the `queue.php` configuration file. Under the connection you are using, set the `after_commit` property to `true`:
+
+
+```php
+'connections' => [
+    'your-connection' => [
+        // other config...
+        'after_commit' => true,
+    ],
+],
+```
+
+
+This makes all jobs dispatched on that connection wait until any open database transactions commit, preventing confusing bugs.
+
+
+## Designing Queue Jobs
+
+
+When dispatching a job, Laravel serializes the job object to store it as a string in the queue. Jobs with complex dependencies consume more resources during serialization and unserialization, take up more storage space, and increase the time to move the job to and from the queue.
+
+
+For example, a job with dependencies on the container instance and an Eloquent model instance should be simplified.
+
+
+### Dropping Complex Dependencies
+
+
+Instead of injecting the container instance into the job constructor, use the `app()` helper inside the job's `handle` method to resolve dependencies:
+
+
+```php
+public function handle()
+{
+    $deployer = app(Deployer::class);
+    // use $deployer here
+}
+```
+
+
+This allows you to remove the container dependency from the constructor.
+
+
+### Handling Eloquent Models
+
+
+Jobs created with the `make:job` Artisan command include the `SerializesModels` trait by default. This trait converts Eloquent models into a simple PHP object during serialization, holding only the model type and key. When the job runs, the original model is retrieved from the database.
+
+
+This approach keeps the job lightweight by avoiding serializing the entire model instance.
+
+
+### Avoiding External State Dependencies
+
+
+Jobs should be self-contained, meaning they have all the data they need to run without relying on external state.
+
+
+For example, if a job grabs the latest commit hash inside the `handle` method, it will deploy the project using the commit hash at the time the job runs, not when it was dispatched. This can cause unexpected results if the external state changes between dispatch and execution.
+
+
+To fix this, pass the commit hash as a dependency in the job constructor:
+
+
+```php
+class DeployProjectJob implements ShouldQueue
+{
+    use SerializesModels;
+
+
+    protected $commitHash;
+
+
+    public function __construct(string $commitHash)
+    {
+        $this->commitHash = $commitHash;
+    }
+
+
+    public function handle()
+    {
+        // Use $this->commitHash here
+    }
+}
+```
+
+
+This ensures the job deploys the exact commit hash that was current when the job was dispatched.
+
+
+### Avoid Storing Sensitive Data in Jobs
+
+
+Storing sensitive data in the job object exposes it to anyone with access to the queue store.
+
+
+For example, a job that accepts a secret in its constructor will have that secret visible in the queue payload:
+
+
+```php
+TestJob::dispatch('super-secret');
+```
+
+
+The secret will be visible in the queue storage, which is a security risk.
+
+
+To protect sensitive data, implement the `ShouldBeEncrypted` interface on the job class:
+
+
+```php
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+
+
+class TestJob implements ShouldQueue, ShouldBeEncrypted
+{
+    // job implementation
+}
+```
+
+
+Laravel will then encrypt the job payload. Only the Laravel application can decrypt and access the sensitive information.
+
+
+Dispatching the job again will result in an encrypted payload in the queue store, keeping secrets safe.
+
+
+Deployments
+A worker is a PHP process designed to run indefinitely, but in practice, it may exit or crash for various reasons. To ensure workers remain running, a process monitoring tool is necessary to restart any crashed instances.
+
+
+### Using Supervisor for Process Monitoring
+
+
+Supervisor is a popular process monitoring tool available on Unix-like operating systems. If you use Laravel Forge, Supervisor is already installed and configured by default. You can create and manage workers directly from the Forge dashboard, which configures Supervisor to keep those workers alive at all times.
+
+
+### Restarting Workers After Deployment
+
+
+Since workers are long-running processes, they need to be restarted after each deployment to reflect code changes. This is typically done by running the Artisan command:
+
+
+```bash
+php artisan queue:restart
+```
+
+
+This command sends a restart signal that workers listen for before processing new jobs. Once a worker detects the signal, it exits gracefully. Supervisor then restarts the worker, which now runs the updated code.
+
+
+### Deployment Script in Forge
+
+
+A typical deployment script in Forge includes:
+
+
+- Pulling new code from Git.
+- Installing dependencies via Composer.
+- Restarting PHP-FPM.
+- Running migrations.
+- Restarting the queue workers using `php artisan queue:restart`.
+
+
+During this process, HTTP requests start using the new code immediately after PHP-FPM restarts, while workers continue running the old code until they detect the restart signal.
+
+
+### Handling Database Migrations Safely
+
+
+If your deployment includes database schema changes, workers running old code might fail when processing jobs due to schema mismatches. To prevent this:
+
+
+- Use Supervisor's stop command to signal workers to exit after finishing current jobs:
+
+
+```bash
+sudo supervisorctl stop worker-name
+```
+
+
+- This command blocks the deployment until all workers have shut down gracefully.
+- After workers exit, run migrations and then restart workers:
+
+
+```bash
+sudo supervisorctl start worker-name
+```
+
+
+### Considerations
+
+
+- The `supervisorctl stop` command may take time, especially if workers are processing long-running jobs, increasing deployment duration.
+- Use this method only when necessary (e.g., when migrations could break running jobs).
+- Otherwise, the `queue:restart` Artisan command is sufficient and faster.
+
+
+This approach ensures smooth deployments without job failures due to code and schema mismatches.
+
+
+Scaling Workers
+For some workloads, having a fixed number of workers running at all times ensures the queue is constantly emptied and server resources are efficiently utilized. However, other workloads are variable, requiring dynamic scaling of workers to process jobs efficiently without exhausting server resources.
+
+
+One way to scale workers is by adding more servers to your cluster and running additional workers on them, as long as all workers connect to the same queue store.
+
+
+In this episode, we'll focus on scaling workers running on the same machine using Supervisor and the cron scheduler.
+
+
+## Setting Up Supervisor to Manage Workers
+
+
+On an Ubuntu 20.04 server provisioned with Laravel Forge, navigate to the Supervisor configuration directory:
+
+
+```bash
+cd /etc/supervisor/conf.d
+```
+
+
+If the directory is empty, create a new configuration file, e.g., `extra-workers.conf`, using your preferred editor:
+
+
+```bash
+nano extra-workers.conf
+```
+
+
+Paste the following program configuration:
+
+
+```ini
+[program:extra-workers]
+command=php /path/to/artisan queue:work
+autostart=false
+numprocs=3
+```
+
+
+- `program:extra-workers` names the program.
+- `command` specifies the queue worker command.
+- `autostart=false` prevents automatic start on server reboot.
+- `numprocs=3` starts three worker processes.
+
+
+Save the file, then reload Supervisor to read the new configuration:
+
+
+```bash
+supervisorctl reread
+supervisorctl update
+```
+
+
+Now Supervisor knows about the program. To start the workers:
+
+
+```bash
+supervisorctl start extra-workers
+```
+
+
+To stop them:
+
+
+```bash
+supervisorctl stop extra-workers
+```
+
+
+## Automating Worker Scaling with Cron
+
+
+If your application experiences predictable job spikes, you can schedule Supervisor to start and stop workers using cron.
+
+
+Edit the crontab file:
+
+
+```bash
+nano /etc/crontab
+```
+
+
+Add entries like:
+
+
+```cron
+0 7 * * * root supervisorctl start extra-workers
+0 11 * * * root supervisorctl stop extra-workers
+```
+
+
+This starts three workers at 7 a.m. and stops them at 11 a.m. daily.
+
+
+Save the file to activate the schedule.
+
+
+## Dynamic Worker Scaling Without a Fixed Schedule
+
+
+If job volume varies unpredictably, you can use Laravel's `queue:work` command with options to start workers periodically and exit when the queue is empty.
+
+
+Add a cron entry to run every 10 minutes:
+
+
+```cron
+*/10 * * * * cd /path/to/project && php artisan queue:work --stop-when-empty --max-time=540
+```
+
+
+- `--stop-when-empty` causes the worker to exit if no jobs are pending.
+- `--max-time=540` limits the worker's runtime to 9 minutes (540 seconds).
+
+
+This setup ensures workers don't consume resources unnecessarily and prevents overlapping workers from overwhelming the server.
+
+
+## Scaling Workers for Specific Queues with Laravel Horizon
+
+
+For more complex scenarios, such as scaling workers for specific queues using the Redis driver, Laravel Horizon is a powerful tool.
+
+
+In the `horizon.php` configuration file, you can define supervised worker pools with minimum and maximum worker counts, assign queues, and set balancing strategies.
+
+
+Example configuration:
+
+
+```php
+'environments' => [
+    'production' => [
+        'supervisor-1' => [
+            'connection' => 'redis',
+            'queue' => ['deployments', 'notifications'],
+            'balance' => 'auto',
+            'minProcesses' => 1,
+            'maxProcesses' => 10,
+        ],
+    ],
+],
+```
+
+
+- Horizon allocates workers based on the expected time to clear each queue.
+- If the `deployments` queue is busy and `notifications` is idle, Horizon may allocate 9 workers to `deployments` and 1 to `notifications`.
+- This dynamic allocation optimizes resource usage.
+
+
+Horizon adjusts worker counts by adding or removing one worker every 10 seconds by default. You can speed this up by configuring:
+
+
+```php
+'balanceMaxShift' => 3,
+'balanceCooldown' => 1,
+```
+
+
+This configuration adds or removes up to 3 workers every second, enabling faster scaling.
+
+
+---
+
+
+This approach to scaling workers—whether via Supervisor, cron, or Laravel Horizon—helps maintain efficient queue processing while managing server resources effectively.
+
+
+Configurations Reference
+In this episode, we'll explore every configuration option available in the Laravel queue system, starting with the options for the `queue:work` Artisan command.
+
+
+To view the documentation for this command, run:
+
+
+```bash
+php artisan queue:work --help
+```
+
+
+This command accepts a single argument: the connection name. By default, workers are started with the default connection specified in your queue configuration.
+
+
+Under the Hood
+While Laravel makes everything work seamlessly, understanding the internals of its queue system helps you leverage its full power. In this episode, we'll explore how Laravel's queue system works under the hood.
+
+
+The queue system has two main responsibilities: dispatching jobs to the queue and processing them.
+
+
+### Dispatching Jobs
+
+
+Dispatching starts with the `dispatch` helper, which is available in every job created using the `make:job` Artisan command. This helper is implemented via the `Dispatchable` trait, included in all job classes generated by Artisan.
+
+
+The `dispatch` helper creates a new instance of the `PendingDispatch` class, passing the job instance along with any arguments it receives.
+
+
+The `PendingDispatch` class allows you to configure the connection, queue, and other options for the job. Its most interesting feature is the PHP magic `__destruct` method, which is called automatically when the `PendingDispatch` instance is removed from the stack.
+
+
+This means that if you dispatch a job inside a route action, the job is actually sent to the queue **after** the response is returned to the browser.
+
+
+Inside the `__destruct` method, Laravel checks if the job should be dispatched. If not, it does nothing. Otherwise, it either:
+
+
+- Runs the job after the HTTP response is sent (if configured), or
+- Dispatches the job to the queue to be processed later by a queue worker.
+
+
+In this series, we focus on dispatching jobs to the queue.
+
+
+The `shouldDispatch` method checks if the job should be unique and ensures no duplicate jobs are currently queued by checking a cache lock with the job’s unique ID.
+
+
+When dispatching, the job is passed to the queue dispatcher, which implements the `Illuminate\Contracts\Bus\Dispatcher` interface. The dispatcher’s `dispatch` method calls `dispatchToQueue`, which resolves the appropriate queue driver (e.g., database, Redis) and pushes the job to it.
+
+
+Depending on configuration, the job may be delayed or pushed immediately. Methods like `push`, `later`, `pushOn`, and `laterOn` handle these variations.
+
+
+### Database Queue Driver
+
+
+The database queue driver stores jobs in a database table. The `push` method creates a payload representing the job and inserts it into the jobs table.
+
+
+The payload is a JSON-encoded array containing:
+
+
+- A unique job ID
+- Display name
+- Job handler instance
+- Serialized job data
+
+
+If encryption is enabled, the job data is encrypted before storage.
+
+
+When a worker picks up a job, it unserializes the job data and passes it to the handler for execution.
+
+
+Laravel also supports delaying job dispatch until after database transactions commit. Instead of immediately pushing the job, Laravel registers a callback with the database transaction manager to dispatch the job once all transactions are committed.
+
+
+### Processing Jobs
+
+
+Job processing is handled by the `queue:work` Artisan command, which accepts a worker instance.
+
+
+The worker can run a single job (`--once` option) or run continuously as a daemon.
+
+
+The daemon method in the worker:
+
+
+- Stores the last restart timestamp to know when to exit and restart.
+- Tracks the number of jobs processed to respect max job limits.
+- Enters a loop where it:
+  - Pauses if the application is in maintenance mode.
+  - Queries the queue store for the next job.
+  - Registers a timeout handler to kill jobs that exceed their allowed processing time.
+  - Processes the job.
+
+
+The worker retrieves the next job by calling the `pop` method on the queue driver, which returns a `Illuminate\Contracts\Queue\Job` instance wrapping the job data.
+
+
+### Job Execution
+
+
+The worker calls the job’s `fire` method, which:
+
+
+- Extracts the job command from the payload.
+- Resolves the job handler instance from the container.
+- Executes the handler’s `call` method, passing the connection and job data.
+
+
+The handler (`CallQueuedHandler`) unserializes the job instance and handles exceptions such as missing models by deleting the job and optionally recording it as failed.
+
+
+It also manages unique locks, releasing them before or after processing depending on the job’s configuration.
+
+
+Job processing occurs through middleware, and upon successful completion, the job is removed from the queue. If the job is part of a chain or batch, Laravel tracks progress accordingly.
+
+
+---
+
+
+This overview covers how Laravel dispatches and processes queued jobs internally. Exploring the source code further will deepen your understanding and is highly recommended.

@@ -1,0 +1,1447 @@
+﻿Deploying Securely
+Laravel security is crucial when making your application accessible to the world, whether in production, staging, QA, or testing environments. Even if a staging environment doesn't contain customer data, it can still be a gateway for hackers to access your production database or S3 buckets. Protecting all publicly accessible environments is essential.
+
+
+## Initial Reconnaissance: Finding Inputs
+
+
+Consider a simple application that tracks books you're reading. As a hacker, the first thing to look for is input fields, such as a search box. Inputs provide interaction points with the application and potential attack vectors.
+
+
+Typing a query in the search box shows that it works and returns results. The URL contains a query parameter like `?search="i"`, which is convenient for attackers because they can modify the URL directly without changing the HTML or source code. This also allows attackers to craft malicious links that execute payloads when clicked.
+
+
+## PHP Input Handling and Array Injection
+
+
+PHP accepts both strings and arrays as inputs. By modifying the search parameter to include square brackets, e.g., `search[]=i`, PHP interprets this as an array. This can cause errors if the application expects a string.
+
+
+Submitting an array instead of a string triggers an `ArrayToStringConversion` error. This is expected behavior, but the problem arises when the debug screen is enabled in a publicly accessible environment.
+
+
+## Risks of Debug Mode Enabled in Production
+
+
+The debug screen reveals:
+
+
+- The exception type (`ArrayToStringConversion`).
+- A detailed stack trace showing middleware and classes involved.
+- Source code lines where the error occurred.
+- The use of functions like `whereRaw`, which can be vulnerable to SQL injection if not handled properly.
+- Request headers and user context, including sensitive fields.
+- Version numbers of PHP and Laravel, which can be used to find known vulnerabilities.
+- The application environment and debug mode status.
+
+
+This information is invaluable for attackers performing reconnaissance.
+
+
+## Example Vulnerability: SQL Injection via whereRaw
+
+
+The `whereRaw` function in Laravel is often a source of SQL injection vulnerabilities if user input is not properly sanitized. Attackers look for this keyword to identify potential injection points.
+
+
+## Sensitive Information Leakage
+
+
+The debug screen can expose sensitive user information, such as profile data or admin comments, which should not be visible to unauthorized users. This can lead to privacy breaches.
+
+
+## Laravel Telescope Exposure
+
+
+If the application is running in the `local` environment with debug enabled, Laravel Telescope can be accessed without authentication. Telescope provides detailed insights into requests, commands, jobs, cache dumps, events, and models loaded.
+
+
+For example, viewing the models section shows which models were loaded during requests, including user information and payloads. This can reveal other users' activities and data.
+
+
+### Cookie Theft and Session Hijacking
+
+
+Telescope exposes cookies, including session cookies like `laravel_session`. If an attacker obtains another user's session cookie, they can impersonate that user by replacing their own cookie with the stolen one.
+
+
+Example steps to hijack a session cookie:
+
+
+1. Copy the victim's session cookie value from Telescope.
+2. Open the browser's developer tools and navigate to Application > Cookies.
+3. Replace your session cookie value with the stolen one.
+4. Refresh the page to become logged in as the victim.
+
+
+This allows full account takeover.
+
+
+## How to Prevent These Issues
+
+
+The solution is simple but critical:
+
+
+- Always set `APP_DEBUG=false` in your `.env` file for any web-accessible environment.
+- Never run your publicly accessible site in the `local` environment. Change `APP_ENV` to `production`, `staging`, `qa`, or any other non-local value.
+
+
+Example `.env` settings for production:
+
+
+```env
+APP_ENV=production
+APP_DEBUG=false
+```
+
+
+With these settings:
+
+
+- Debug screens are disabled, so errors show a generic server error instead of detailed information.
+- Laravel Telescope is disabled or access is forbidden unless properly authenticated.
+- Sensitive information and version numbers are not exposed.
+
+
+## Summary
+
+
+- Debug mode should never be enabled in production or publicly accessible environments.
+- Avoid running your site in the `local` environment publicly.
+- Use verbose logging with log viewers instead of debug screens for troubleshooting.
+- Protect tools like Laravel Telescope by restricting access to authorized users only.
+- Be aware that exposing detailed error information and debugging tools can lead to serious security vulnerabilities, including SQL injection and session hijacking.
+
+
+By following these fundamental security practices, you greatly reduce the risk of attackers exploiting your Laravel application.
+
+
+
+
+Missing Authorisation
+In this episode about Laravel security, we're going to look at one of the common weaknesses often found when auditing Laravel apps: missing authorization. This is commonly exposed through what's called an insecure direct object reference vulnerability, also known as an IDOR. It usually appears through route parameters that aren't properly checked when loading resources.
+
+
+The demo app works by allowing users to create accounts and add books they want to read or track. If a book isn't in the database, users can add it themselves and become the maintainer of that book. For example, if you go into "The Lord of the Rings," it shows that the listing is maintained by Steven, with an update book link. This means Steven can update and manage the book.
+
+
+However, if you look at "The Eye of the World," maintained by Alice, Steven does not have the update book link, indicating a permissions check preventing editing by non-maintainers.
+
+
+## Missing Authorization Vulnerability
+
+
+When trying to break into a site, don't just trust what's visible on the page. You need to poke around and test for weaknesses. For example, by modifying the URL of the "Eye of the World" edit page to match the format used for "The Lord of the Rings," you can access the edit page and modify the book even though you shouldn't be allowed to. This happens because the authorization check to verify if the current user is allowed to edit the book is missing.
+
+
+This is what missing authorization means: the system fails to check if the user (e.g., Steven) has permission to edit a resource they don't own.
+
+
+## Adding Authorization Gates
+
+
+To fix this, you can add an authorization gate in your application to protect the route from unauthorized access.
+
+
+In the `AuthServiceProvider` within the `boot` method, define a gate like this:
+
+
+```php
+Gate::define('update-book', function ($user, $book) {
+    return $book->user->is($user);
+});
+```
+
+
+This gate checks if the current user is the maintainer of the book and returns a boolean accordingly.
+
+
+Next, in your controller's `edit` method, add the authorization check:
+
+
+```php
+public function edit(Book $book)
+{
+    $this->authorize('update-book', $book);
+    // Load edit form...
+}
+```
+
+
+Also, add the same authorization in the `update` method to ensure both the form display and the update action are protected.
+
+
+It's important to apply authorization checks on both the form and the method handling the form submission to prevent bypassing authorization by sending direct requests.
+
+
+## Testing Authorization
+
+
+After adding the gate and authorization checks, trying to access the edit page for a book you don't maintain will result in a 403 unauthorized error. Meanwhile, maintainers can still access and edit their books.
+
+
+## Using Model Policy Objects
+
+
+While gates are useful, they can become messy when you have many resources and permissions. Model policy objects help organize authorization logic in one place.
+
+
+You can create a policy for the `Book` model using Artisan:
+
+
+```bash
+php artisan make:policy BookPolicy --model=Book
+```
+
+
+This generates a policy class with default CRUD methods. You can implement the `update` method like this:
+
+
+```php
+public function update(User $user, Book $book)
+{
+    return $user->is($book->user)
+        ? Response::allow()
+        : Response::deny('You do not own this book.', 404);
+}
+```
+
+
+Using response objects allows you to customize the response, such as returning a 404 Not Found instead of a 403 Unauthorized to hide the existence of the resource.
+
+
+Remove the gate definition from `AuthServiceProvider` and rely on the policy instead.
+
+
+## Updating Controller to Use Policy
+
+
+In the controller, update the authorization call to:
+
+
+```php
+$this->authorize('update', $book);
+```
+
+
+Laravel will automatically detect the `BookPolicy` and call the `update` method for authorization.
+
+
+## Defining Authorization in Routes with Middleware
+
+
+To avoid forgetting to call authorization in every controller method, you can define authorization middleware in your routes file.
+
+
+Example:
+
+
+```php
+Route::middleware('can:update,book')->group(function () {
+    Route::get('/books/{book}/edit', [BookController::class, 'edit']);
+    Route::put('/books/{book}', [BookController::class, 'update']);
+});
+```
+
+
+This ensures that only authorized users can access these routes.
+
+
+## Using Resource Controllers with Authorization
+
+
+If you use resource controllers, you can apply authorization middleware in the controller constructor:
+
+
+```php
+public function __construct()
+{
+    $this->authorizeResource(Book::class, 'book');
+}
+```
+
+
+This applies authorization checks automatically to all resource controller methods based on the policy.
+
+
+## Benefits of Middleware Authorization
+
+
+- Authorization rules are visible in the routes file.
+- Easier to manage and harder to forget.
+- Can be grouped for multiple routes.
+- Keeps controller methods clean.
+
+
+## Summary
+
+
+- Missing authorization is a common security flaw in Laravel apps.
+- Always check permissions on both form display and form submission methods.
+- Use gates or model policies to centralize authorization logic.
+- Prefer defining authorization middleware in routes or controller constructors to avoid forgetting checks.
+- Customize authorization responses to improve security by hiding resource existence.
+
+
+By following these practices, you can protect your Laravel application from unauthorized access and potential data breaches.
+
+
+
+
+Validation
+We're looking at the registration form of a demo Laravel app. It appears to be a standard registration form with fields for name, email address, and password, typical of Laravel Breeze or similar OAuth scaffolding tools. However, there's an additional "favorite book" field, which is unusual and could be a potential security weakness.
+
+
+Submitting the form without filling in required fields triggers validation errors, such as "password confirmation does not match," but no error appears for the favorite book field, indicating it is not required.
+
+
+## Testing the Registration Form
+
+
+Creating a new account with valid inputs logs us in successfully. Next, we inspect the "favorite book" input in the browser's developer tools. By modifying the input's `name` attribute from `favorite` to `admin` and setting its value to `1`, we attempt to escalate privileges by injecting an admin flag during registration.
+
+
+Submitting the form this way grants access to the admin panel, demonstrating a serious security flaw.
+
+
+## Why Did This Happen?
+
+
+Examining the `store` method in the registered user's controller reveals that input is validated only for email and password fields. The developer has allowed all request inputs to be mass-assigned to the user model, including extra fields like favorite book.
+
+
+### Mass Assignment and Fillable Attributes
+
+
+The user model uses Laravel's mass assignment protection with a `$fillable` array. However, the `admin` attribute is included in `$fillable` with a comment indicating it's needed for admin tools.
+
+
+<blockquote>
+Mass assignment protection in Laravel controls which model attributes can be bulk assigned to prevent unauthorized data modification.
+</blockquote>
+
+
+The problem is that fillable attributes are defined on the model level, not per request. Different requests (e.g., user registration vs. admin panel) may require different permissions, but the model's fillable array applies globally.
+
+
+This means that during user registration, the `admin` attribute can be set by anyone, leading to privilege escalation.
+
+
+## The Solution: Use Validation to Control Inputs
+
+
+Validation is the ideal place to control which inputs are accepted and ensure they meet expectations.
+
+
+Currently, only email and password have validation rules. To fix this, add validation rules for all inputs, including name and favorite book.
+
+
+Example validation rules:
+
+
+```php
+$request->validate([
+    'name' => ['required', 'string', 'max:255'],
+    'email' => ['required', 'string', 'email', 'max:255', 'unique:users'],
+    'password' => ['required', 'string', 'confirmed'],
+    'favorite' => ['nullable', 'string', 'max:255'],
+]);
+```
+
+
+This ensures:
+
+
+- `name` is required, a string, and limited in length.
+- `email` is required, a valid email, unique, and limited in length.
+- `password` is required, a string, and confirmed.
+- `favorite` is optional but must be a string with a max length.
+
+
+Using validation to filter inputs means only validated fields are passed to the model, preventing unexpected attributes like `admin` from being mass-assigned.
+
+
+## Handling Validated Data Safely
+
+
+Laravel's validator can return only validated data:
+
+
+```php
+$data = $request->validate([...]);
+```
+
+
+Passing `$data` to the user model ensures only validated fields are mass-assigned.
+
+
+## Password Validation and Security
+
+
+Passwords should be validated rigorously. Laravel provides a reusable password rule class to enforce consistent password policies across the application.
+
+
+Example:
+
+
+```php
+use Illuminate\Validation\Rules\Password;
+
+
+$request->validate([
+    'password' => ['required', 'string', 'confirmed', Password::defaults()],
+]);
+```
+
+
+### Defining Password Rules Globally
+
+
+In the `AuthServiceProvider`, you can customize the default password rules:
+
+
+```php
+use Illuminate\Validation\Rules\Password;
+
+
+Password::defaults(function () {
+    return Password::min(8)
+        ->mixedCase()
+        ->numbers()
+        ->symbols()
+        ->uncompromised();
+});
+```
+
+
+This enforces:
+
+
+- Minimum length of 8 characters.
+- Mixed case letters.
+- Inclusion of numbers.
+- Inclusion of symbols.
+- Checks against the "Have I Been Pwned" compromised passwords database.
+
+
+## Benefits of Using `uncompromised` Rule
+
+
+The `uncompromised` rule checks if the password has appeared in known data breaches and rejects it if so, improving security by preventing use of compromised passwords.
+
+
+## User Experience Considerations
+
+
+While strong password rules enhance security, users must understand why certain passwords are rejected. Lack of understanding can lead to frustration and abandonment.
+
+
+If you implement strict password policies, consider user education or alternative security measures to balance security and usability.
+
+
+---
+
+
+By applying thorough validation rules and carefully controlling mass assignment, you can prevent privilege escalation and improve the security of your Laravel application's registration process.
+
+
+SQL Injection, Sqlmap, and the Apostrophe Trick
+SQL injection isn't a common vulnerability in applications built with frameworks like Laravel because they typically use database layers such as Eloquent, which help prevent such issues. However, SQL injection can still occur, so it's important to understand what it is and how it works to avoid introducing it into your application.
+
+
+The goal of SQL injection is to manipulate database queries by injecting malicious input. Attackers look for user inputs that interact with the database, hoping to exploit vulnerabilities to run unauthorized queries or modify data.
+
+
+## Identifying SQL Injection Vulnerabilities
+
+
+A common place to test for SQL injection is input fields that trigger database queries, such as a search box. To test, you can input a single quote (`'`), which is the string delimiter in SQL queries. If the application is vulnerable, submitting this input often causes a server error, indicating that the query was broken due to improper escaping.
+
+
+For example, entering a single quote in a search field and submitting it might produce a server error, which is a strong sign of vulnerability.
+
+
+## Exploiting SQL Injection
+
+
+Instead of just breaking the query, attackers can inject payloads like:
+
+
+```
+' OR 1=1 #
+```
+
+
+This input closes the current string, uses the `OR` operator with a condition that always evaluates to true (`1=1`), and comments out the rest of the SQL query with the hash (`#`). This effectively bypasses intended query filters and returns all records.
+
+
+Submitting this payload might reveal additional records that should be hidden, such as unpublished drafts.
+
+
+While this example is benign (exposing extra book records), similar techniques could expose sensitive data like user lists, documents, or scores.
+
+
+## Automating SQL Injection with SQLMap
+
+
+Manual testing can be tedious, so tools like SQLMap automate SQL injection attacks. SQLMap intelligently tries various injection techniques and extracts data by trial and error.
+
+
+Using SQLMap, you can enumerate databases, tables, and extract records. For example, it might find databases like `Information_Schema`, `Laracasts`, and `Performance_Schema`. The `Laracasts` database contains tables such as `books`, `users`, `password_resets`, etc.
+
+
+Accessing the `users` table might reveal usernames, emails, admin flags, password hashes (bcrypt), and other sensitive fields like profile keys.
+
+
+With this information, attackers can attempt to crack passwords or further exploit the system.
+
+
+## Fixing SQL Injection Vulnerabilities
+
+
+The root cause is often unsafe query construction, such as using `whereRaw` with unescaped user input.
+
+
+Example vulnerable code:
+
+
+```php
+$query->whereRaw("slug LIKE '%{$search}%'");
+```
+
+
+Here, the `$search` variable is injected directly into the raw SQL string without escaping, allowing injection.
+
+
+### Safe Query Construction
+
+
+Instead, use parameterized queries to safely bind user input:
+
+
+```php
+$query->where('slug', 'like', "%{$search}%");
+```
+
+
+Or, if `whereRaw` is necessary, use parameter binding:
+
+
+```php
+$query->whereRaw('slug LIKE ?', ["%{$search}%"]);
+```
+
+
+This way, Laravel passes the parameter separately to the database, which safely escapes it, preventing injection.
+
+
+### How Parameterized Queries Work
+
+
+The database receives the query with placeholders (e.g., `?`) and the parameters separately. It safely inserts the parameters without allowing them to alter the query structure.
+
+
+For example:
+
+
+```sql
+SELECT * FROM books WHERE slug LIKE ?;
+```
+
+
+With parameter:
+
+
+```
+%search_term%
+```
+
+
+This prevents malicious input from breaking the query.
+
+
+## Verifying the Fix
+
+
+After applying parameterized queries, testing with single quotes or injection payloads no longer causes errors or unexpected results. The query behaves as intended, and tools like SQLMap will not find exploitable vulnerabilities.
+
+
+## Handling Complex Raw Queries Safely
+
+
+Sometimes, complex queries require raw SQL. Even then, always use parameter binding:
+
+
+```php
+$query->whereRaw('some_complex_condition = ?', [$value]);
+```
+
+
+Never interpolate user input directly into raw SQL strings.
+
+
+## Summary
+
+
+- SQL injection allows attackers to manipulate database queries via unescaped user input.
+- Test for vulnerabilities by injecting single quotes or payloads like `' OR 1=1 #`.
+- Use tools like SQLMap to automate discovery and exploitation.
+- Fix vulnerabilities by using parameterized queries and binding parameters safely.
+- Avoid directly injecting user input into raw SQL strings.
+- Always treat user input as parameters to prevent injection attacks.
+
+
+**Big takeaway:** Whenever you interact with the database, *always* parameterize user inputs. Never concatenate or interpolate raw user input into SQL queries. This practice is essential to protect your application from SQL injection.
+
+
+
+
+Never Trust User Input
+When it comes to cross-site scripting (XSS), the main targets are forms and inputs—anywhere user data is submitted and then outputted back on the screen. If the website doesn’t properly escape that output, it opens the door for injecting JavaScript that runs in the browser. Running your own JavaScript on someone else’s page can let you hijack the page, and what you do next depends on the vulnerability.
+
+
+## Testing for XSS Vulnerabilities
+
+
+A common place to test is the search box. First, check if the input you submit is reflected back on the page. For example, typing "Hello World" and submitting it might show the text in the input field but not directly on the page.
+
+
+To test if you can break out of the input attribute, try injecting quotes:
+
+
+```html
+' " blah
+```
+
+
+If the page only shows the single quote, it suggests the input value is wrapped in double quotes. Viewing the page source confirms this: the value attribute is enclosed in double quotes, and the injected text after the double quote is treated as an attribute, not part of the value.
+
+
+Next, try breaking out of the input tag entirely and injecting a script tag:
+
+
+```html
+" /><script>alert('boom')</script>
+```
+
+
+Submitting this triggers a JavaScript alert, confirming the page is vulnerable to XSS.
+
+
+### Reflected XSS
+
+
+Notice the URL contains the injected payload, escaped with slashes. This is a reflected XSS attack, where the malicious script is included in the URL and reflected back on the page. To exploit this, an attacker must trick a victim into visiting the crafted URL, often using URL shorteners to hide the payload.
+
+
+## Preventing XSS: Escaping Output
+
+
+The fix is to properly escape output in your Blade templates. The vulnerable code uses unescaped tags:
+
+
+```blade
+{!! $search !!}
+```
+
+
+Replace this with escaped tags:
+
+
+```blade
+{{ $search }}
+```
+
+
+This escapes special characters, converting them into safe HTML entities like `&quot;` for quotes and `&lt;` for less-than signs, preventing the browser from interpreting them as HTML or JavaScript.
+
+
+After this change, the input field displays the full string safely without breaking out of the attribute.
+
+
+## Stored XSS Example
+
+
+On a book editing page, the description field is a textarea that allows multi-line input. Injecting a script tag here and saving it causes the script to execute whenever the page is loaded, regardless of URL. This is stored XSS, where the malicious script is saved in the database and executed for all visitors.
+
+
+Stored XSS is especially dangerous because it can target admin users or others with elevated privileges who visit the page.
+
+
+## Why Stored XSS Happens Here
+
+
+The Blade template uses unescaped tags combined with `nl2br`:
+
+
+```blade
+{!! nl2br($book->description) !!}
+```
+
+
+`nl2br` converts newlines to `<br>` tags but does not escape HTML, so injected scripts run.
+
+
+## Fixing Stored XSS with Escaping and Formatting
+
+
+Simply switching to escaped tags:
+
+
+```blade
+{{ nl2br($book->description) }}
+```
+
+
+would show the `<br>` tags as text, not as line breaks.
+
+
+The solution is to escape the description before applying `nl2br`:
+
+
+```blade
+{!! nl2br(e($book->description)) !!}
+```
+
+
+Here, `e()` is Laravel’s escaping function, which converts unsafe characters to HTML entities, making the output safe.
+
+
+## Improving Reusability with Model Attributes
+
+
+To avoid repeating this logic in views, define an accessor in the model:
+
+
+```php
+use Illuminate\Support\HtmlString;
+
+
+public function getEscapeDescriptionAttribute()
+{
+    return new HtmlString(nl2br(e($this->description)));
+}
+```
+
+
+This accessor escapes the description, converts newlines to `<br>`, and wraps it in an `HtmlString` object.
+
+
+### Why use HtmlString?
+
+
+Laravel’s Blade escaping function checks if a value implements the `Htmlable` interface. If it does (like `HtmlString`), Blade outputs it raw without escaping again. This allows you to use standard escaped tags in Blade:
+
+
+```blade
+{{ $book->escape_description }}
+```
+
+
+and still get safe, formatted output without needing unescaped tags.
+
+
+## Summary
+
+
+- XSS vulnerabilities occur when user input is outputted without proper escaping.
+- Reflected XSS involves malicious scripts in URLs; stored XSS involves scripts saved in the database.
+- Always use Blade’s escaped tags (`{{ }}`) for outputting user data.
+- When formatting text (e.g., converting newlines), escape first, then format.
+- Use model accessors with `HtmlString` to encapsulate escaping and formatting logic, enabling safe and clean Blade templates.
+
+
+This approach keeps your views clean, secure, and easy to maintain.
+
+
+
+
+Markdown Security Concern
+Markdown is great for many things, but it's important to know that it is insecure by default. Markdown allows users to inject their own HTML into content, which it will render alongside its own markup. This means users can inject JavaScript and potentially conduct cross-site scripting (XSS) attacks if you're not careful.
+
+
+Whenever you use Markdown on your site, especially with user input, you need to understand what users can do and handle it accordingly.
+
+
+## Example of Markdown XSS Vulnerability
+
+
+On a book management site, updating a book description with a simple `<script>` tag shows that the script doesn't run; instead, it is displayed as text. This suggests some protection is in place against script tags.
+
+
+However, attackers can use other HTML elements to run JavaScript. For example, injecting an image tag with an `onMouseOver` attribute:
+
+
+```html
+<img src="broken.jpg" onMouseOver="alert('boom')">
+```
+
+
+This runs JavaScript when the mouse hovers over the broken image, demonstrating a cross-site scripting vulnerability despite script tags being disabled.
+
+
+## Diagnosing the Problem with Laravel Tinker
+
+
+Using Laravel Tinker to test Markdown rendering shows that script tags are escaped (angle brackets replaced with HTML entities), so they display as text rather than executing.
+
+
+However, image tags with event attributes are allowed and rendered as-is, enabling JavaScript execution.
+
+
+## Understanding Laravel's Markdown Implementation
+
+
+Laravel uses the PHP League's CommonMark package for Markdown parsing. The CommonMark package provides security options to control how HTML input is handled:
+
+
+- **HTML Input**: Options to either escape HTML or strip it entirely.
+- **Unsafe Links**: Controls which URL protocols are allowed in links (e.g., blocking `javascript:`).
+- **Nesting Level**: Limits how deeply content can be nested to prevent resource exhaustion.
+
+
+### HTML Input Options
+
+
+- **Escape**: Converts HTML tags into safe text (e.g., `<` becomes `&lt;`), preventing execution.
+- **Strip**: Removes all HTML tags completely.
+
+
+The choice depends on your application's needs. Escaping is useful if you want to display user input as-is safely, while stripping is better if you want to remove all HTML for public-facing content.
+
+
+### Unsafe Links
+
+
+By default, Markdown allows protocols like `javascript:` in links, which can be exploited for XSS. Setting `allow_unsafe_links` to false prevents this.
+
+
+### Nesting Level
+
+
+Limits the depth of nested elements to prevent denial-of-service attacks caused by deeply nested content.
+
+
+## Applying Security Options in Laravel
+
+
+You can pass these options to Laravel's Markdown renderer. For example:
+
+
+```php
+use Illuminate\Support\Str;
+
+
+$options = [
+    'html_input' => 'escape',
+    'allow_unsafe_links' => false,
+    'max_nesting_level' => 5,
+];
+
+
+$output = Str::of($input)->markdown($options);
+```
+
+
+This configuration escapes HTML, disallows unsafe links, and limits nesting depth.
+
+
+## Results
+
+
+With these options enabled:
+
+
+- HTML tags like `<script>` are escaped and displayed as text.
+- Unsafe links using `javascript:` are blocked.
+- Deeply nested content is limited to prevent resource abuse.
+
+
+This setup protects your users from XSS attacks while allowing safe Markdown rendering.
+
+
+## Advanced: HTML Purifiers and Sanitizers
+
+
+If you want fine-grained control over allowed HTML tags and attributes, consider using an HTML purifier or sanitizer. These tools parse the HTML and allow only specified tags and attributes, e.g., allowing links with `rel` attributes but blocking others.
+
+
+This is especially useful when users need to input rich content with some HTML, but you want to prevent malicious code injection.
+
+
+---
+
+
+By understanding Markdown's default behavior and configuring security options properly, you can safely use Markdown in your Laravel applications without exposing your users to cross-site scripting vulnerabilities.
+
+
+
+
+Sensitive Attributes
+In traditional web applications, having sensitive data in your models usually isn't a problem because the model's content isn't sent directly to the browser. However, with APIs and single-page applications (SPAs), the entire model data is often passed to the client, which can expose sensitive attributes unintentionally.
+
+
+## Example: Exposing Sensitive Data in API Responses
+
+
+Consider a simple API route that returns all published books:
+
+
+```php
+Route::get('/books', function () {
+    return Book::whereNotNull('published_at')->get();
+});
+```
+
+
+When viewed in the browser, this API returns all book records including sensitive fields like `key`, which might be a unique identifier or access token. This sensitive data should not be exposed to clients.
+
+
+## Hiding Sensitive Attributes with the Hidden Property
+
+
+To prevent sensitive attributes from being included in API responses, Laravel models provide a `$hidden` property. Adding attributes to this array hides them when the model is converted to JSON or an array.
+
+
+Example in the `Book` model:
+
+
+```php
+protected $hidden = ['key'];
+```
+
+
+After adding this, refreshing the API response no longer includes the `key` attribute.
+
+
+## How Hidden Works Internally
+
+
+When Laravel converts a model to an array or JSON, it checks the `$hidden` array and excludes those attributes from the output. The attributes still exist on the model and can be used internally in your application, but they won't be sent to the client.
+
+
+## Selecting Specific Fields in Queries
+
+
+Another way to control what data is sent is to select only the fields you want at the database query level:
+
+
+```php
+return Book::select('slug', 'title', 'description', 'image')
+    ->whereNotNull('published_at')
+    ->get();
+```
+
+
+This reduces the data loaded and sent, avoiding unnecessary or sensitive fields.
+
+
+## Using API Resource Responses for Better Control
+
+
+Laravel provides API resource classes to transform models into JSON responses with fine-grained control over which attributes are exposed.
+
+
+Create a resource class:
+
+
+```bash
+php artisan make:resource BookResource
+```
+
+
+In the generated `BookResource` class, define the attributes to expose:
+
+
+```php
+public function toArray($request)
+{
+    return [
+        'slug' => $this->slug,
+        'title' => $this->title,
+        'description' => $this->description,
+        'image' => $this->image,
+    ];
+}
+```
+
+
+Then update your API route to use the resource collection:
+
+
+```php
+use App\Http\Resources\BookResource;
+
+
+Route::get('/books', function () {
+    return BookResource::collection(Book::whereNotNull('published_at')->get());
+});
+```
+
+
+This approach centralizes control over API output, ensuring sensitive data is never accidentally exposed. It also keeps your routes and controllers clean, delegating response formatting to the resource class.
+
+
+## Summary
+
+
+- Sensitive model attributes can be exposed unintentionally in APIs and SPAs.
+- Use the `$hidden` property on models to hide sensitive fields from JSON output.
+- Alternatively, select only needed fields in your database queries.
+- For robust control, use Laravel's API resource classes to define exactly what data is returned.
+- API resources help separate concerns, improving security and maintainability.
+
+
+If you're building APIs, leveraging resource responses is a best practice to protect sensitive data and control your API's output effectively.
+
+
+
+
+Why Rate Limiting is a Must
+On the login page of a web application, adding rate limiting is a crucial security step. Without rate limiting, attackers can attempt thousands or even millions of username and password combinations rapidly, increasing the chance of unauthorized access.
+
+
+## Automated Login Attacks
+
+
+Manually testing login forms is tedious, so attackers often automate this process using scripts. For example, a script can:
+
+
+- Fetch the login form.
+- Extract the CSRF token required for POST requests.
+- Send login attempts with different passwords.
+- Stop once a valid password is found.
+
+
+Even a non-optimized single-threaded script can try hundreds of passwords in a minute, which translates to hundreds of thousands per day.
+
+
+## Importance of Rate Limiting
+
+
+Rate limiting restricts how many login attempts can be made in a given time frame, slowing down brute-force attacks significantly.
+
+
+For instance, allowing 60 attempts per minute lets an attacker try about 86,000 passwords per day, while 5 attempts per minute reduces this to around 7,000.
+
+
+## Enabling Rate Limiting in Laravel Breeze
+
+
+Laravel Breeze includes rate limiting by default, typically set to 5 requests per minute on login forms. Enabling this:
+
+
+- Slows down brute-force attacks.
+- Balances security and usability.
+
+
+## Limitations of IP-Based Rate Limiting
+
+
+Rate limiting often uses a combination of IP address and username as the key. However, attackers can bypass IP-based limits using botnets, distributing requests across many IPs.
+
+
+## Improving Rate Limiting Strategy
+
+
+To mitigate botnet attacks, remove IP address from the rate limiting key and rely solely on the username (email address), normalized and sanitized:
+
+
+```php
+return strtolower($request->input('email'));
+```
+
+
+This way, all attempts for a single account are limited regardless of source IP.
+
+
+## Considerations
+
+
+Removing IP from the rate limiter means legitimate users might be blocked if their account is under attack. To handle this, consider:
+
+
+- Account lockout mechanisms.
+- User notifications about suspicious activity.
+- Additional verification steps.
+
+
+## Laravel's Throttle Middleware
+
+
+Laravel provides a `throttle` middleware to easily apply rate limiting on routes. By default, API routes use this middleware with a limit of 60 requests per minute.
+
+
+You can configure rate limiting in the `RouteServiceProvider`:
+
+
+```php
+RateLimiter::for('api', function (Request $request) {
+    return Limit::perMinute(60)->by(optional($request->user())->id ?: $request->ip());
+});
+```
+
+
+This example limits requests per user ID if authenticated, or by IP address otherwise.
+
+
+## Customizing Rate Limits
+
+
+Adjust the allowed number of requests per minute based on your application's needs and expected traffic.
+
+
+---
+
+
+Using rate limiting effectively protects login forms and other sensitive endpoints from brute-force attacks while maintaining usability for legitimate users. Understanding how to configure and customize rate limiting in Laravel is essential for securing your application.
+
+
+
+
+Signed Routes
+When analyzing an application for vulnerabilities, inputs are key points of interaction. One often overlooked input is the URL. For example, if a URL contains a book name as a slug, changing that slug can reveal different books, including unpublished ones that should be restricted.
+
+
+In this scenario, the route does not recognize the unpublished state of a book, allowing unauthorized access. To fix this, we modify the book policy's `view` method to check if the book is published. If it is, viewing is allowed. If not, permission to update the book is required to view it.
+
+
+```php
+public function view(User $user, Book $book)
+{
+    return $book->published
+        ? Response::allow()
+        : $this->update($user, $book);
+}
+```
+
+
+If the book is unpublished and the user cannot update it, access is denied with a 404 response.
+
+
+## Previewing Unpublished Books with Signed Routes
+
+
+Sometimes, authors want to share unpublished books for review without exposing them publicly. This is where **signed routes** come in.
+
+
+A signed route is a URL with a cryptographic signature (a "cylinder") that ensures the URL hasn’t been tampered with. If the URL or its parameters change, the signature becomes invalid, and access is denied.
+
+
+### Implementing Signed Routes
+
+
+1. **Create a preview route** with the `signed` middleware:
+
+
+```php
+Route::get('/books/{book}/preview', PreviewBookController::class)
+    ->name('books.preview')
+    ->middleware('signed');
+```
+
+
+2. **Generate signed URLs** in your views or controllers:
+
+
+```php
+$url = URL::signedRoute('books.preview', ['book' => $book->id]);
+```
+
+
+3. **Use the signed URL** to allow authorized preview access.
+
+
+If the signature is missing or invalid, Laravel returns a 403 error.
+
+
+### Temporary Signed Routes
+
+
+You can create signed URLs that expire after a set time:
+
+
+```php
+$url = URL::temporarySignedRoute(
+    'books.preview',
+    now()->addMinutes(15),
+    ['book' => $book->id]
+);
+```
+
+
+This URL is valid only for 15 minutes. After expiration, access is denied.
+
+
+### Benefits of Signed Routes
+
+
+- Prevent URL tampering and unauthorized access.
+- Securely share links for previews, email verifications, unsubscribe links, etc.
+- Avoid exposing sensitive information in URLs.
+- Easy to implement with Laravel's built-in middleware and URL helpers.
+
+
+Signed routes are a powerful yet underutilized Laravel feature that enhances security and simplifies link sharing. Consider using them whenever you need secure, tamper-proof URLs.
+
+
+
+
+Type Juggling
+PHP 7.4 uses type juggling, which means it automatically converts variables to the needed type during operations. For example, when you add two values or compare them with `==`, PHP converts one or both operands to compatible types.
+
+
+### Examples of Type Juggling in PHP 7.4
+
+
+- Concatenating integers with strings converts integers to strings:
+  ```php
+  $i = 10;
+  echo $i . $i; // outputs "1010"
+  ```
+- Loose comparison (`==`) between integer and string works because PHP converts the integer to a string:
+  ```php
+  10 == "10"; // true
+  ```
+- When converting strings to integers, PHP grabs numeric characters from the start and ignores the rest:
+  ```php
+  "10hello" == 10; // true, because "10hello" converts to 10
+  ```
+- This behavior can be exploited to bypass security checks by manipulating input values.
+
+
+### Boolean Comparisons and Type Juggling
+
+
+- `0 == ""` is true because both are falsy.
+- `0 == "hello"` is also true because "hello" converts to 0 when cast to integer.
+
+
+### PHP 8 Changes
+
+
+PHP 8 changes type juggling behavior to be safer:
+
+
+- When comparing integer and string with `==`, PHP converts the integer to a string instead of the other way around:
+  ```php
+  10 == "10"; // true
+  10 == "10hello"; // false in PHP 8
+  ```
+- This prevents attacks that rely on partial numeric string conversion.
+- However, boolean comparisons with loose equality still behave similarly:
+  ```php
+  true == 1; // true
+  true == "anything"; // true
+  ```
+
+
+### Strict Comparisons
+
+
+- Use strict comparison (`===`) to avoid type juggling:
+  ```php
+  10 === "10"; // false
+  ```
+- Always prefer strict comparisons unless you explicitly want loose comparison behavior.
+
+
+### Example Attack Using Type Juggling
+
+
+An application compares a key string loosely:
+
+
+```php
+if ($inputKey == $storedKey) {
+    // grant access
+}
+```
+
+
+If `$storedKey` starts with numbers, an attacker can send just those numbers as input and bypass the check due to type juggling.
+
+
+### Preventing Type Juggling Attacks
+
+
+- Use strict comparisons (`===`) to ensure both value and type match.
+- For sensitive string comparisons (e.g., tokens, keys), use PHP's `hash_equals()` function, which provides a timing-safe comparison:
+
+
+```php
+if (hash_equals($storedKey, $inputKey)) {
+    // grant access
+}
+```
+
+
+This prevents timing attacks that try to guess keys by measuring comparison duration.
+
+
+### Summary
+
+
+- PHP 7.4 type juggling can cause unexpected true results in loose comparisons.
+- PHP 8 improves this by converting integers to strings in comparisons, reducing some vulnerabilities.
+- Boolean loose comparisons still behave similarly in PHP 8.
+- Always use strict comparisons (`===`) to avoid unintended type juggling.
+- Use `hash_equals()` for secure string comparisons to prevent timing attacks.
+- Understanding these behaviors helps prevent security vulnerabilities related to type juggling in PHP applications.
+
+
+
+
+The Only Cryptographically Secure Random Functions You’ll Ever Need
+
+
+MD5 hashing has been widely used in many projects, sometimes safely (e.g., generating cache keys), but often in insecure ways that expose vulnerabilities.
+
+
+## Example: MD5 for Unique Keys
+
+
+In a book model, developers might generate a unique key by hashing the book's slug with MD5:
+
+
+```php
+$this->attributes['key'] = md5($this->slug);
+```
+
+
+They assume the key is safe because MD5 is a one-way hash and the slug is unique. However, MD5 hashes are easy to generate and widely known, making them vulnerable to reverse lookup attacks.
+
+
+## Recognizing MD5 Hashes
+
+
+MD5 hashes are 32-character hexadecimal strings (characters 0-9 and a-f). If you see such a string, it's likely an MD5 hash, which can be looked up in online databases or via search engines to reveal the original input.
+
+
+## Reverse Lookup Attacks
+
+
+Attackers can use online MD5 reverse lookup tools or databases to find the original string for a given hash. For example, the MD5 hash of "password" is easily found online.
+
+
+Knowing how the hash was generated (e.g., hashing the slug) allows attackers to compute valid keys for other records and gain unauthorized access.
+
+
+## Insecure MD5 Usage with Time-Based Hashes
+
+
+Another common insecure pattern is generating MD5 hashes from timestamps:
+
+
+```php
+$this->attributes['key'] = md5(time());
+```
+
+
+If an attacker knows or can estimate the approximate creation time, they can brute-force all possible timestamps within a window to find the matching hash.
+
+
+## Unique ID and Randomness Issues
+
+
+- PHP's `uniqid()` function generates IDs based on the current time in microseconds, making it predictable and insecure for sensitive keys.
+- Functions like `rand()` and `mt_rand()` are not cryptographically secure and can be predicted with enough information.
+
+
+The PHP documentation warns against using these for security-sensitive purposes and recommends using `random_int()`, `random_bytes()`, or OpenSSL's secure random functions instead.
+
+
+## Secure Alternatives for Randomness
+
+
+- Use `random_int($min, $max)` for generating secure random integers.
+- Use Laravel's `Str::random($length)` helper for cryptographically secure random strings.
+- Use `random_bytes()` for generating secure random binary data.
+
+
+## Summary
+
+
+- Avoid using MD5 for security-sensitive keys or tokens; it's easily reversible.
+- Avoid time-based hashes or predictable unique IDs for security tokens.
+- Use cryptographically secure random functions like `random_int()`, `random_bytes()`, or Laravel's `Str::random()` for generating keys and tokens.
+- Understanding these pitfalls helps prevent vulnerabilities related to weak or predictable keys in your applications.
+
+
+
+
+Deserialisation Attacks and the Solution
+In our demo application, the export screen uses PHP's `serialize` function to export all books in the database. The serialized data is then wrapped in Base64 encoding to create a shareable string. Serialized strings explicitly include class names, field names, and values, allowing the entire object structure to be reconstructed when deserialized.
+
+
+For example, the serialized string starts with a capital `O` indicating an object, followed by the class name and its properties. This allows the application to recreate the exact objects when importing the data.
+
+
+## Serialization Vulnerability
+
+
+The problem arises when user-controlled serialized data is deserialized without proper validation. PHP's deserialization process can invoke magic methods on objects, potentially executing arbitrary code embedded in the serialized string. This is known as a PHP serialization attack.
+
+
+Attackers can craft malicious serialized payloads that exploit available classes in the application or framework to run arbitrary PHP code during deserialization, leading to remote code execution (RCE).
+
+
+## Using PHP Generic Gadget Chains (PHPGGC)
+
+
+PHPGGC is a tool designed to generate payloads for PHP deserialization attacks. It supports various frameworks, including Laravel, and can build gadget chains that trigger code execution when deserialized.
+
+
+For example, using PHPGGC with Laravel's RCE6 gadget chain, you can create a payload that executes arbitrary PHP code, such as dumping configuration data or running system commands.
+
+
+## Demonstration of Remote Code Execution
+
+
+By injecting a base64-encoded malicious serialized payload into the import functionality, the application deserializes it and executes the embedded code. This can expose sensitive information like the app's encryption key, database credentials, and other configuration details.
+
+
+Furthermore, attackers can execute system commands, such as opening a reverse shell connection to their machine, gaining full control over the server.
+
+
+## Preventing Serialization Attacks
+
+
+The best practice is to **avoid using `serialize` on any data that can be accessed or modified by users**. While serialization is useful for internal processes like caching or queues, exposing serialized data externally is risky.
+
+
+If serialization must be used for data exchange, ensure the serialized data is encrypted so it cannot be tampered with.
+
+
+A safer alternative for data interchange is to use **JSON encoding and decoding**, which does not include class metadata and does not invoke object reconstruction automatically.
+
+
+Example:
+
+
+```php
+// Encoding
+$json = json_encode($books);
+
+
+// Decoding
+$booksArray = json_decode($json, true);
+```
+
+
+While JSON requires manual reconstruction of objects, it significantly reduces the risk of deserialization vulnerabilities.
+
+
+---
+
+
+**Summary:**
+
+
+- PHP serialization includes class metadata and can execute code during deserialization.
+- Deserializing untrusted serialized data can lead to remote code execution.
+- Tools like PHPGGC help craft malicious payloads targeting known gadget chains.
+- Avoid exposing serialized data to users; prefer JSON for data exchange.
+- Encrypt serialized data if it must be exposed externally.
+- Always validate and sanitize any input before deserializing.

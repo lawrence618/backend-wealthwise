@@ -1,0 +1,4647 @@
+﻿Welcome!
+Hello, and welcome to Pest-Driven Laravel. I'm super excited about your interest in testing and TDD, and it's great to have you on board. Throughout this course, you'll learn how to build an entire application from start to finish by following Test-Driven Development (TDD).
+
+
+Before writing any application code, we'll always start with a test first—every single time. This approach not only provides us with a comprehensive test suite but also helps us stay focused while coding and naturally integrates refactoring into our workflow. It's my favorite way of coding, and I want to show you why.
+
+
+We'll write all our tests using Pest, a testing framework that emphasizes simplicity and developer experience. Pest offers many handy features when used inside a Laravel application.
+
+
+Alongside Laravel, we'll use Laravel Livewire to create dynamic user interfaces. This means you'll also learn how to build well-tested Livewire components throughout this course.
+
+
+I'm ready to share everything I've learned about TDD in the most practical way. So let's start creating our video platform right now.
+
+
+
+
+Prepare our Todos
+I'm working in a fresh Laravel application that I just installed. Before starting development, it's important to define the scope of what we're going to build.
+
+
+I like to break down the project into specific tasks using a Todoist markdown file. This helps clarify what users can and cannot do, especially when you don't have client specifications upfront.
+
+
+## Defining User Roles and Permissions
+
+
+In this app, we have three types of users:
+
+
+- **Guests**: Can view course overviews, see course details, and purchase courses.
+- **Members**: Logged-in users who can log in, view their purchased courses, and watch those courses.
+- **Admins**: Can perform administrative tasks, such as tweeting about new course releases.
+
+
+## Organizing Todos by User Role
+
+
+I separate the Todos into what guests can do and what members can do. This approach aligns with how clients often think about user capabilities.
+
+
+For example:
+
+
+- Guests can see the homepage with course overviews.
+- Guests can view detailed pages for each course.
+- Guests can purchase courses.
+- Members can log in.
+- Members can see an overview of purchased courses.
+- Members can watch purchased courses.
+- Admins can manage announcements or other admin-specific tasks.
+
+
+## Importance of Todos in TDD
+
+
+Having a clear Todo list is crucial, especially when following Test-Driven Development (TDD). You can't just start coding; you need to think about specific tasks and how to test them.
+
+
+Marking which Todos relate to specific pages (e.g., homepage, course details, login page) also helps organize development and testing efforts.
+
+
+## Summary
+
+
+- Define clear user roles and their capabilities.
+- Break down features into specific, testable tasks.
+- Organize Todos by user role and page context.
+- Use this structured approach to guide development and testing.
+
+
+With this preparation, we're ready to move forward confidently.
+
+
+
+
+Testing Setup
+Before writing your first test, you need to set up your testing environment. Since we're using **PEST** as the testing framework, let's start by installing it.
+
+
+PEST is a testing framework built on top of PHPUnit, so it works alongside existing PHPUnit tests. This makes it easy to gradually adopt PEST by writing new tests with its elegant and readable syntax.
+
+
+## Installing PEST
+
+
+Install PEST as a development dependency:
+
+
+```bash
+composer require pestphp/pest --dev
+```
+
+
+Also, install the Laravel PEST plugin for Laravel-specific features:
+
+
+```bash
+composer require pestphp/pest-plugin-laravel --dev
+```
+
+
+After installing, run the PEST install command:
+
+
+```bash
+php artisan pest:install
+```
+
+
+This creates a `pest.php` configuration file inside your `tests` directory.
+
+
+## Writing Your First PEST Test
+
+
+PEST tests are simpler than PHPUnit tests because you don't need to define classes or namespaces. You just write test functions.
+
+
+Example:
+
+
+```php
+it('gives back a successful response for homepage', function () {
+    $response = $this->get('/');
+    $response->assertStatus(200);
+});
+```
+
+
+This replaces the typical PHPUnit test class and method structure with a clean, concise syntax.
+
+
+## Running Tests in PhpStorm
+
+
+You can run PEST tests directly from PhpStorm using the "Run Context Configuration" shortcut. The first time you run a test, make sure to set the PHP interpreter correctly (e.g., PHP 8.1.5).
+
+
+To get full support for PEST syntax in PhpStorm, install the official **PEST plugin**. This enables syntax highlighting and running tests from the IDE.
+
+
+## PHPUnit Configuration
+
+
+Since PEST runs on top of PHPUnit, your existing `phpunit.xml` configuration still applies. For example, you can configure an in-memory SQLite database for fast, isolated tests:
+
+
+```xml
+<env name="DB_CONNECTION" value="sqlite"/>
+<env name="DB_DATABASE" value=":memory:"/>
+```
+
+
+This setup avoids conflicts with your development database and speeds up test execution.
+
+
+---
+
+
+With PEST installed and configured, you're ready to write elegant, expressive tests for your Laravel application.
+
+
+
+
+Write Your First PEST Test
+The example test from the last video is a solid starting point. It comes with every new Laravel application and is one I always include in my projects. It simply ensures that when we visit the homepage with a GET request, we receive a successful response. While it doesn't verify page content, it confirms there are no errors, making it the easiest and fastest test to write—perfect for beginners.
+
+
+I want to keep this test but rename it to something more descriptive, like `PageResponseTest`. For every new page in the application, I add a similar test to ensure a successful response, making it the first test I write for any page-related feature.
+
+
+## Improving the Test
+
+
+Instead of using the object-oriented approach to make the GET request, we can use a helper function provided by Pest:
+
+
+```php
+get(route('home'))->assertOk();
+```
+
+
+Here, we use the route name `home` instead of a hardcoded URL. The `assertOk()` method asserts a successful HTTP status (200).
+
+
+Adding comments helps clarify the test steps:
+
+
+```php
+// Act: make the GET request
+get(route('home'))
+    // Assert: response is OK
+    ->assertOk();
+```
+
+
+This is a simple example of Test-Driven Development (TDD): we write the test first, which defines how we want the application to behave.
+
+
+## Running the Test
+
+
+Initially, the test will fail because the `home` route doesn't exist yet. We then define the route:
+
+
+```php
+Route::get('/', function () {
+    return view('welcome');
+})->name('home');
+```
+
+
+Running the test again shows it passes cleanly.
+
+
+---
+
+
+This process demonstrates how to create your first real application test and practice TDD by writing a failing test and then making it pass. Welcome to test-driven development!
+
+
+
+
+Show Course Overview - Part 1
+We are now ready to tackle our first to-do: ensuring that a guest can see the course overview.
+
+
+With Test-Driven Development (TDD), we start with to-dos or features that guide us to what we need, rather than immediately creating models, routes, or controllers.
+
+
+We already have a page response test for the homepage, so let's create a new feature test for it. Using the Laravel Idea plugin (which I highly recommend for Laravel development), you can quickly create new files and tests. If you don't have it, you can create tests using Artisan or manually.
+
+
+Let's name this test `PageHomeTest`. Since we need courses to show on the homepage, we want to refresh the database before each test. Laravel Idea recognizes that we have Pest installed, so it will generate a Pest test for us.
+
+
+To refresh the database in Pest, we use the `uses` method with the `RefreshDatabase` trait:
+
+
+```php
+uses(RefreshDatabase::class);
+```
+
+
+At this point, TDD encourages us to think clearly about the new feature and what we want to test. I like to create empty tests to outline what we want to cover:
+
+
+- It shows courses overview.
+- It shows only released courses.
+- It shows courses by release date.
+
+
+### Writing the First Test
+
+
+We want to make sure the homepage shows the courses overview. For this, we need some courses in the database.
+
+
+We'll use a `Course` model and a factory for it, which we don't have yet, but we'll write the test as if they exist:
+
+
+```php
+test('shows courses overview', function () {
+    Course::factory()->create(['title' => 'Course A']);
+    Course::factory()->create(['title' => 'Course B']);
+    Course::factory()->create(['title' => 'Course C']);
+
+
+    $response = $this->get(route('home'));
+
+
+    $response->assertSee('Course A');
+    $response->assertSee('Course B');
+});
+```
+
+
+Running this test will fail because the `Course` class doesn't exist yet.
+
+
+### Creating the Course Model and Factory
+
+
+Following the test failure, we create the `Course` model with a migration using Laravel Idea or Artisan:
+
+
+```bash
+php artisan make:model Course -m
+```
+
+
+Initially, the migration won't have fields. Running the test again will fail because the class is not imported or the factory is missing.
+
+
+Next, create the factory for the `Course` model:
+
+
+```bash
+php artisan make:factory CourseFactory --model=Course
+```
+
+
+Add the `HasFactory` trait to the `Course` model:
+
+
+```php
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+
+
+class Course extends Model
+{
+    use HasFactory;
+}
+```
+
+
+Run the test again, and it will fail due to missing columns in the database.
+
+
+### Adding Fields to the Migration
+
+
+Edit the migration to add a `title` column:
+
+
+```php
+Schema::create('courses', function (Blueprint $table) {
+    $table->id();
+    $table->string('title');
+    $table->timestamps();
+});
+```
+
+
+Run the migrations:
+
+
+```bash
+php artisan migrate
+```
+
+
+Run the test again; it will fail because the homepage doesn't show the course titles yet.
+
+
+### Connecting the Route to a Controller
+
+
+Currently, the homepage route returns the default welcome view. We want to connect it to a controller, for example, `PageHomeController`.
+
+
+Update the route:
+
+
+```php
+use App\Http\Controllers\PageHomeController;
+
+
+Route::get('/', PageHomeController::class);
+```
+
+
+Create a single-action controller:
+
+
+```bash
+php artisan make:controller PageHomeController --invokable
+```
+
+
+In the controller, fetch courses and pass them to a view:
+
+
+```php
+public function __invoke()
+{
+    $courses = Course::all();
+
+
+    return view('home', compact('courses'));
+}
+```
+
+
+### Creating the View
+
+
+Create the `home.blade.php` view file. Loop through the courses and display their titles:
+
+
+```blade
+@foreach ($courses as $course)
+    <h2>{{ $course->title }}</h2>
+@endforeach
+```
+
+
+Run the test again; it should now pass.
+
+
+### Next Tests
+
+
+- Test that only released courses are shown.
+- Test that courses are ordered by release date.
+
+
+### Enhancing the Test
+
+
+We can extend the test to check for course descriptions as well. Add a `description` field to the migration:
+
+
+```php
+$table->text('description');
+```
+
+
+Update the factory to generate descriptions, and update the view to display them:
+
+
+```blade
+<p>{{ $course->description }}</p>
+```
+
+
+Update the test to assert the presence of descriptions:
+
+
+```php
+$response->assertSee('Description for Course A');
+$response->assertSee('Description for Course B');
+$response->assertSee('Description for Course C');
+```
+
+
+Run the tests, create the `description` column, and update the view accordingly.
+
+
+### Why Combine Some Assertions in One Test?
+
+
+Sometimes it's practical to check multiple related things (like title and description) in the same test to avoid redundancy and keep tests meaningful. Other times, separate tests are better for clarity, such as testing that only released courses are shown or that courses are ordered correctly.
+
+
+Tests serve as documentation for your code. By reading test names and structure, other developers can understand what your application does.
+
+
+---
+
+
+This approach helps you think through features clearly, write tests that guide development, and build a maintainable application incrementally.
+
+
+
+
+Show Course Overview - Part 2
+Let's move on to the second test, which verifies that only released courses are shown. In the arrange phase, we create two courses: one released and one not released. The released course has a `released_at` timestamp set to yesterday, while the other remains unreleased with a null `released_at`.
+
+
+We assert that the homepage displays the title of the released course but not the unreleased one.
+
+
+Running the test initially fails because the `courses` table lacks a `released_at` column. We add a nullable timestamp column named `released_at` to the courses table migration. This allows courses to be unreleased by default (null `released_at`) and only marked as released when this field is set.
+
+
+After rerunning, the test fails due to a non-nullable `description` field. Since every course should have a description, we don't want to make this nullable. Instead, we update the course factory to provide fake data for the `title` and `description` fields using Faker.
+
+
+With this fixed, the test now fails because the controller returns all courses, including unreleased ones. We update the controller to only retrieve courses where `released_at` is not null.
+
+
+Rerunning the test confirms it passes, showing only released courses on the homepage.
+
+
+### Why Use a Timestamp Instead of a Boolean?
+
+
+Using a timestamp for `released_at` has advantages over a simple boolean flag. It not only indicates whether a course is released (non-null) but also records *when* it was released. This information is useful for sorting courses by release date and other features.
+
+
+---
+
+
+Next, we write a test to ensure courses are shown in order by their release date. We create two courses, both released, but one released now and the other released yesterday.
+
+
+We assert that the course released most recently appears first on the homepage.
+
+
+Initially, this test fails because the controller does not order the courses. We update the controller to order courses by `released_at` in descending order.
+
+
+Rerunning the test passes, confirming the correct order.
+
+
+### Avoiding False Positives
+
+
+To avoid false positives in tests, it's helpful to create courses in an order opposite to the expected display order. This ensures the test fails if ordering is not implemented correctly.
+
+
+---
+
+
+After making all tests pass individually, we run them together and discover the first test fails because it does not account for the new `released_at` field. The courses created in that test are not released, so no courses are returned.
+
+
+We fix this by setting the `released_at` field to the current time for all courses in that test.
+
+
+---
+
+
+Finally, running all tests confirms everything passes. We also add the `RefreshDatabase` trait to tests to ensure a clean database state.
+
+
+This completes the first to-do: guests can see the courses overview with only released courses shown, ordered by release date.
+
+
+
+
+Refactoring Tests for Clean and Readable Code
+After getting our first tests to pass, it's time to focus on refactoring. Test-driven development (TDD) emphasizes the importance of refactoring as an integral part of the process, allowing us to clean up and simplify code once it works.
+
+
+## Refactoring Static Text in Tests
+
+
+Initially, our tests contained a lot of static text, such as course titles and descriptions, scattered throughout. While this is helpful for readability and debugging, it can clutter the tests.
+
+
+To improve this, we replace repeated static strings with variables:
+
+
+```php
+$firstCourseTitle = 'First Course';
+$secondCourseTitle = 'Second Course';
+$lastCourseTitle = 'Last Course';
+```
+
+
+Then, use these variables in the test assertions and data creation.
+
+
+## Handling Released Courses with Factory States
+
+
+The tests failed because courses were no longer marked as released. Instead of manually setting the release date every time, we create a factory state in the Course factory:
+
+
+```php
+public function released(Carbon $date = null): self
+{
+    return $this->state(function (array $attributes) use ($date) {
+        return [
+            'released_at' => $date ?? now(),
+        ];
+    });
+}
+```
+
+
+This allows us to easily create released courses in tests by calling `Course::factory()->released()->create()`.
+
+
+## Cleaning Up Test Data
+
+
+Replace hardcoded course data in tests with variables and factory states for release status and dates. This makes tests cleaner and easier to maintain.
+
+
+## Using Eloquent Scopes for Released Courses
+
+
+In the Course model, define a scope to filter released courses:
+
+
+```php
+public function scopeReleased(Builder $query): Builder
+{
+    return $query->whereNotNull('released_at');
+}
+```
+
+
+Write a feature test to ensure this scope returns only released courses.
+
+
+## Refactoring Controller to Use Scope
+
+
+Update the controller to use the `released` scope instead of manually filtering:
+
+
+```php
+$courses = Course::released()->orderByDesc('released_at')->get();
+```
+
+
+Run all tests to confirm everything still works.
+
+
+## Benefits of This Refactoring
+
+
+- Tests are more readable and maintainable.
+- Factory states encapsulate common data setups.
+- Eloquent scopes encapsulate query logic.
+- Controller code becomes cleaner and more expressive.
+- Confidence in changes is ensured by passing tests.
+
+
+This demonstrates the power of TDD combined with thoughtful refactoring to produce clean, maintainable code.
+
+
+
+
+Use Laravel Pint to Fix Code Style Issues
+Since readability is very important, let's install Laravel Pint, a code-style fixer, into our project.
+
+
+Laravel Pint is described as an opinionated PHP code-style fixer for minimalists. The key benefit is consistency: when our code always follows the same style rules, it's much easier to read and you don't have to think about formatting while writing. The code-style fixer will handle that for you afterward.
+
+
+Install Laravel Pint as a dev dependency:
+
+
+```bash
+composer require laravel/pint --dev
+```
+
+
+Once installed, you can run it directly:
+
+
+```bash
+./vendor/bin/pint
+```
+
+
+It will automatically fix code style issues in your files according to Laravel's style rules.
+
+
+For best results, consider setting up a GitHub Action to run Laravel Pint on every push or deployment, or run it locally before pushing code. However, setting up automation is beyond the scope of this course.
+
+
+For now, Laravel Pint helps maintain consistent code style, and you can run it periodically as needed.
+
+
+
+
+Show Course Details
+Let's implement a course details page and start by writing a feature test to ensure it returns a successful response.
+
+
+## Writing the Feature Test
+
+
+- Create a course using a factory.
+- Make a GET request to a new route named `course-details`, passing the course object for route model binding.
+- Assert that the response is successful.
+- Test that the course title, description, tagline, learnings, and image appear on the page.
+
+
+## Defining the Route
+
+
+Add a new GET route in your routes file:
+
+
+```php
+Route::get('/courses/{course:slug}', [CourseDetailsController::class, 'show'])->name('course-details');
+```
+
+
+- Use route model binding on the `slug` field instead of the ID.
+
+
+## Creating the Controller
+
+
+Create a single-action controller `CourseDetailsController` with a `__invoke` method:
+
+
+```php
+public function __invoke(Course $course)
+{
+    return Inertia::render('Courses/Show', compact('course'));
+}
+```
+
+
+## Updating the Course Model and Factory
+
+
+- Add a `slug` field to the courses table and factory.
+- Add new fields: `tagline` (string), `image` (string), and `learnings` (JSON array).
+- Cast `learnings` as an array in the model:
+
+
+```php
+protected $casts = [
+    'learnings' => 'array',
+];
+```
+
+
+## Database Migrations
+
+
+Add the new columns to the courses table migration:
+
+
+```php
+$table->string('tagline');
+$table->string('image');
+$table->json('learnings');
+```
+
+
+## Frontend Component
+
+
+- Define `props` to accept the `course` object.
+- Initialize form data with course properties.
+- Display course title, description, tagline, and learnings.
+- Loop through `learnings` to display each learning item.
+- Show the course image with proper alt text.
+
+
+Example Vue snippet:
+
+
+```vue
+<h1>{{ course.title }}</h1>
+<p>{{ course.tagline }}</p>
+<p>{{ course.description }}</p>
+<ul>
+  <li v-for="learning in course.learnings" :key="learning">{{ learning }}</li>
+</ul>
+<img :src="course.image" :alt="course.title" />
+```
+
+
+## Running Tests
+
+
+- Run your tests to ensure everything passes.
+- Fix any errors related to missing fields or incorrect data types.
+
+
+---
+
+
+This setup provides a detailed course page with all relevant information, backed by tests to ensure correctness.
+
+
+
+
+Show Course Details - Part 2
+Let's ensure we can see a specific number of videos belonging to a course.
+
+
+Start by creating a new course and some videos associated with it. Assume you have a `Video` model with a factory. Create three videos linked to the course.
+
+
+Make a GET request to the course details route, passing the course as an argument, and assert that the page shows text indicating the number of videos, e.g., "3 videos".
+
+
+If you encounter errors like "not null constraint failed" for fields such as `tagline`, `image`, or `learnings`, update your factory to provide default values for these fields:
+
+
+```php
+'tagline' => $this->faker->sentence(),
+'image' => 'default-image.png',
+'learnings' => ['learn A', 'learn B', 'learn C'],
+```
+
+
+If you get an error about the `Video` class not existing, create the model and migration:
+
+
+```bash
+php artisan make:model Video -m
+```
+
+
+Add the `HasFactory` trait to the `Video` model to enable factory usage.
+
+
+If you see an error about a missing `course_id` column, update the videos migration to include:
+
+
+```php
+$table->unsignedBigInteger('course_id');
+```
+
+
+Run migrations fresh and seed the database.
+
+
+To display the number of videos on the course details page, update the view:
+
+
+```blade
+<p>{{ $course->videos->count() }} videos</p>
+```
+
+
+If you get a "count argument must be countable" error, it likely means the `videos` relationship is not defined yet.
+
+
+Add the relationship to the `Course` model:
+
+
+```php
+public function videos()
+{
+    return $this->hasMany(Video::class);
+}
+```
+
+
+Write a model test to confirm the relationship:
+
+
+```php
+public function test_course_has_videos()
+{
+    $course = Course::factory()->create();
+    Video::factory()->count(3)->create(['course_id' => $course->id]);
+
+
+    $this->assertCount(3, $course->videos);
+    $course->videos->each(function ($video) {
+        $this->assertInstanceOf(Video::class, $video);
+    });
+}
+```
+
+
+Run all tests to ensure everything passes.
+
+
+This completes the setup for associating videos with courses and displaying them on the course details page. Next, we'll refactor and continue building features.
+
+
+
+
+Refactoring Course Details
+After finishing a feature and ensuring all tests pass, it's a good time to refactor the code for clarity and maintainability. Here are some improvements made to the course-related code:
+
+
+### Removing Static Text and Using Dynamic Data
+
+
+Static text lines were removed and replaced with dynamic data from the factory. For example, spreading an array of learnings instead of hardcoding them:
+
+
+```php
+'learnings' => [...$this->factoryLearnings()]
+```
+
+
+This makes the code cleaner and more maintainable.
+
+
+### Handling Course Images
+
+
+Instead of passing just the image name, the full path to the image is now provided using Laravel's `asset` helper:
+
+
+```php
+'full_image_path' => asset('images/' . $course->image_name)
+```
+
+
+This change required updating tests to expect the full path instead of just the image name.
+
+
+### Renaming Variables for Clarity
+
+
+The variable previously named `image` was renamed to `image_name` to clearly indicate it holds only the image filename, not the full path. This improves readability and helps other developers understand the data.
+
+
+### Using Factory Relationships
+
+
+When creating a course with related videos, the factory helper was used to define the relationship cleanly:
+
+
+```php
+Course::factory()
+    ->has(Video::factory()->count(3))
+    ->create();
+```
+
+
+This eliminates the need for manually setting up relationships in tests and makes test setup more readable.
+
+
+### Restricting Access to Released Courses
+
+
+A new test was added to ensure that only released courses are accessible. If a course is not released, the controller throws a `404 Not Found` exception:
+
+
+```php
+if (!$course->released_at) {
+    abort(404);
+}
+```
+
+
+This prevents users from viewing unreleased course details.
+
+
+### Updating Tests for Released Courses
+
+
+Tests were updated to create courses with a `released_at` date to pass the new release restriction.
+
+
+---
+
+
+These refactorings improve code clarity, test reliability, and user experience by ensuring only released content is accessible and data is clearly named and structured.
+
+
+
+
+Refactoring Course Details - Part 2
+We can improve our videos migration by defining the relationship to the course using a better method called `foreignIdFor`. This way, we don't have to define a string for the field; instead, we can provide the class itself like this:
+
+
+```php
+$table->foreignIdFor(Course::class);
+```
+
+
+This approach is much more readable because it clearly states that we are creating a foreign ID for a relationship to a course.
+
+
+After making this change, it's important to run all tests to ensure nothing is broken. If a test fails, such as one checking for a successful response on the course details page, it might be because we forgot to add a released course. Once fixed, running all tests again should show all passing.
+
+
+## Organizing File Structure
+
+
+Looking at our tests, we have a directory for models, but some page tests are not inside any directory. To improve organization, create a new directory called `pages` for all tests related to specific pages. Since these tests have no classes or namespaces, everything should work without needing to change namespaces. This is one advantage of using the Pest testing framework.
+
+
+Similarly, for views, create a new `pages` directory and move the relevant view files there. You can also remove the default `welcome` view file if it's not needed.
+
+
+After moving the views, update the controllers to point to the new view locations. For example, in the home page controller and the course details controller, change the view references to include the `pages` directory:
+
+
+```php
+return view('pages.home');
+```
+
+
+Running tests after these changes should confirm everything still works.
+
+
+## Improving Performance by Loading Counts
+
+
+In the controller, when passing a course to the view, we often use the `videos` relationship as if it were a property, then call `count()` on it. This is inefficient because it loads all video data when we only need the count.
+
+
+To optimize this, use the `loadCount` method on the course model to load the count of related videos:
+
+
+```php
+$course->loadCount('videos');
+```
+
+
+Then, in the view, instead of calling `$course->videos->count()`, use the new property:
+
+
+```php
+$course->videos_count
+```
+
+
+This avoids loading unnecessary video data and improves performance.
+
+
+## Updating Route Names to Match View Structure
+
+
+Since the view files were moved to a `pages` directory, it's a good idea to update route names accordingly. This means changing route names from, for example, `'home'` to `'pages.home'`.
+
+
+Update all tests that reference these route names. For example, in the page home test:
+
+
+```php
+$this->get(route('pages.home'))
+```
+
+
+Similarly, update other tests like the page response test and the page course details test to use the new route names prefixed with `pages.`.
+
+
+After these updates, running all tests should confirm that everything works as expected.
+
+
+## Refactoring Summary
+
+
+This refactoring process focused on improving code readability, organization, and performance after the initial TDD step of getting things done. It shows the value of having time to focus solely on making code better, which is a key benefit of the TDD approach.
+
+
+
+
+Displaying Purchased Courses
+We've completed our second task from the previous videos, and now it's time to move on to the next to-do. Although purchasing a course is an option, we'll leave that for later. The next focus is on the "purchase courses" feature, specifically for the dashboard page where logged-in users should see the courses they have bought.
+
+
+Since this concerns a specific page—the dashboard—we'll start by writing a page response test.
+
+
+## Writing the Dashboard Page Response Test
+
+
+We begin by copying an existing test and renaming it to something like *it gives back successful response for dashboard page*. For this test, we need a user because the dashboard requires authentication.
+
+
+We simulate acting as a specific user so that Livewire recognizes the logged-in state when making a request to the dashboard route. Then, we assert that the response is successful.
+
+
+Running the test reveals a "route not found" exception because the dashboard route isn't defined yet.
+
+
+## Setting Up Livewire Jetstream
+
+
+Instead of manually adding a new route, we opt to use the Livewire Jetstream package, which provides boilerplate for login, registration, and the dashboard—exactly what we need.
+
+
+We require and install Livewire Jetstream, choosing the Livewire stack over Inertia.js since we're fans of Livewire. We also add a flag to generate tests in Pest format.
+
+
+After installation, rerunning the test confirms a successful response for the dashboard route provided by Livewire Jetstream.
+
+
+## Planning Feature Tests for the Dashboard
+
+
+Next, we create a new feature test for the dashboard page. We outline what to test:
+
+
+- Guests cannot access the dashboard.
+- The dashboard lists purchased courses for the logged-in user.
+- It does not list courses the user hasn't purchased.
+- Courses are displayed in a specific order, with the latest purchased first.
+- Each purchased course includes a link to watch the video.
+
+
+This gives us a solid starting point, though more tests may be added later.
+
+
+## Testing Guest Access Restriction
+
+
+The first test ensures guests cannot access the dashboard. We make a GET request to the dashboard route and assert that the user is redirected to the login route provided by Jetstream. This should already work out of the box, but we verify it in our application.
+
+
+## Testing Display of Purchased Courses
+
+
+To test that purchased courses are displayed, we create a user with related courses. This requires defining a relationship between users and courses.
+
+
+We create a user with two courses and act as that user, making a GET request to the dashboard route. We assert the response is OK and check for text indicating the courses are visible.
+
+
+### Using Factory States and Sequences
+
+
+To define course data for testing, we use Laravel factories. Instead of giving all courses the same title, we use **sequences** to assign different titles to each course. For example:
+
+
+```php
+Course::factory()->count(2)->state(new Sequence(
+    ['title' => 'Course A'],
+    ['title' => 'Course B'],
+))->create();
+```
+
+
+This allows us to verify that both "Course A" and "Course B" appear on the dashboard.
+
+
+## Defining the User-Course Relationship
+
+
+Running the test results in an error: *call to undefined method user course*. This indicates the relationship between users and courses hasn't been defined.
+
+
+We create a new test inside the User model test suite named *it has courses*. This test:
+
+
+- Creates a user with two courses.
+- Asserts that the user's courses count is two.
+- Asserts that each related model is an instance of the Course class.
+
+
+Running this test fails for the same reason, so we proceed to define the relationship.
+
+
+### Defining the Relationship Method
+
+
+In the User model, we add:
+
+
+```php
+public function courses()
+{
+    return $this->belongsToMany(Course::class, 'purchase_courses')->withTimestamps();
+}
+```
+
+
+We use `belongsToMany` because users can have many courses and courses can belong to many users. We specify the intermediate table name as `purchase_courses` for clarity and add timestamps to track when purchases were made.
+
+
+## Creating the Intermediate Table and Model
+
+
+Running the test now fails with *no such table: purchase_courses*. Laravel automatically assumes the pivot table name as `course_user`, but we prefer a more descriptive name.
+
+
+We create a migration and a model for the `purchase_courses` table:
+
+
+```bash
+php artisan make:model PurchasedCourse -m
+```
+
+
+In the migration, we add foreign keys:
+
+
+```php
+Schema::create('purchase_courses', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained()->onDelete('cascade');
+    $table->foreignId('course_id')->constrained()->onDelete('cascade');
+    $table->timestamps();
+});
+```
+
+
+After migrating, the test fails because the table lacks the `course_id` column, so we ensure the migration includes both `user_id` and `course_id` foreign keys.
+
+
+## Verifying the Relationship Test Passes
+
+
+With the migration and model in place, the relationship test passes.
+
+
+## Returning Purchased Courses in the Dashboard
+
+
+Returning to the dashboard test, it now fails with an *array to string conversion* error because the view expects a variable that hasn't been provided yet.
+
+
+We edit the dashboard page that comes from Livewire Jetstream, removing the default welcome message. We add markup to list purchased courses, for example:
+
+
+```blade
+<ul>
+@foreach ($purchaseCourses as $course)
+    <li><p>{{ $course->title }}</p></li>
+@endforeach
+</ul>
+```
+
+
+The test fails with *undefined variable: purchaseCourses* because the controller hasn't passed this data.
+
+
+## Creating a Page Dashboard Controller
+
+
+Livewire Jetstream provides a dashboard route with middleware. We replace the direct view return with a controller action.
+
+
+We create a `PageDashboardController` and update the route to point to this controller.
+
+
+Inside the controller, we fetch the authenticated user's courses:
+
+
+```php
+public function __invoke()
+{
+    $purchaseCourses = auth()->user()->courses()->latest()->get();
+
+
+    return view('dashboard', compact('purchaseCourses'));
+}
+```
+
+
+Passing the `purchaseCourses` variable to the view resolves the error.
+
+
+## Finalizing and Running Tests
+
+
+With these changes, the dashboard test passes successfully.
+
+
+We reformat the test code to keep a clean structure by arranging setup, acting, and assertions clearly.
+
+
+---
+
+
+This completes the setup for displaying purchased courses on the dashboard, including authentication checks, relationship definitions, and passing data to the view.
+
+
+
+Displaying Purchased Courses - Part 2
+We are continuing with testing the user dashboard functionality, focusing on course listings and related features.
+
+
+---
+
+
+## Testing That Other Users' Courses Are Not Listed
+
+
+- Create a user and a course not associated with that user.
+- Act as the user and request the dashboard.
+- Assert that the course title is **not** visible.
+- Confirm the response is successful before assertions.
+
+
+---
+
+
+## Testing That Latest Purchased Course Shows First
+
+
+- Create a user and two courses.
+- Attach both courses to the user via the pivot table.
+- Set the `created_at` timestamps on the pivot to indicate purchase order (e.g., one yesterday, one now).
+- Request the dashboard as the user.
+- Assert that the latest purchased course title appears before the earlier one.
+
+
+To order courses by purchase date, modify the user's `courses` relationship:
+
+
+```php
+public function courses()
+{
+    return $this->belongsToMany(Course::class)
+        ->withPivot('created_at')
+        ->orderBy('pivot_created_at', 'desc');
+}
+```
+
+
+---
+
+
+## Testing That Course Videos Link Is Included
+
+
+- Create a user and a course.
+- Act as the user and request the dashboard.
+- Assert that the response contains a "Watch Videos" link.
+- Assert that the link points to the correct route with the course slug.
+
+
+Define the route for course videos:
+
+
+```php
+Route::get('videos/{course:slug}', [PageVideosController::class, 'show'])->name('page.course.videos');
+```
+
+
+Create a basic `PageVideosController` with a `show` method (can be empty for now).
+
+
+---
+
+
+## Running Tests
+
+
+- Run all tests in the feature test file to ensure correctness.
+- Note any warnings or risky tests, especially those from third-party packages like Laravel Chat Stream.
+- Plan to address those in future refactoring.
+
+
+---
+
+
+This testing approach ensures that the dashboard correctly displays courses associated with the logged-in user, orders them by purchase date, and includes links to course videos.
+
+
+
+
+Refactoring Code and Improving Test Performance
+Now that we have our purchased courses displayed on a dedicated dashboard and the code is working, it's time to clean things up by refactoring.
+
+
+When running all tests, you'll notice some new tests included with Jetstream are either skipped or marked as risky. This happens because Jetstream adds these tests to your application, unlike typical packages where tests remain inside the package itself. Since Jetstream's code lives within your app, these tests come along.
+
+
+However, not all of these tests are necessary for your current use case. It's a good idea to move the tests you want to keep into a separate directory to keep them organized. You can simply move them without worrying about namespaces, and the tests will still work.
+
+
+Some tests are skipped because certain Jetstream features, like API support, are not enabled yet. If you don't plan to use these features now, it's safe to delete those tests. You can always bring them back later if needed.
+
+
+After cleaning up, running tests again should show all tests passing without skipped ones, which is much cleaner.
+
+
+Next, let's look at the routes file. We've added a new dashboard page with the route named `pages.dashboard` to keep consistency with other pages that use the `pages` prefix.
+
+
+Because this route name is used in many places, several tests may fail. You can fix this by searching for all occurrences of the old route name and replacing them with the new one. Tools like PhpStorm can help automate this replacement.
+
+
+After updating the route references, rerun your tests to ensure everything passes and your codebase is consistent.
+
+
+### Database Refresh in Tests
+
+
+When installing packages like Chat Stream, you might notice the `RefreshDatabase` trait is added globally to feature tests in your Pest configuration. This means you no longer need to call `RefreshDatabase` in every individual test touching the database.
+
+
+Remove the trait from individual tests to avoid redundancy.
+
+
+For feature tests that don't interact with the database, like a homepage response test, you can use the `LazilyRefreshDatabase` trait. This trait refreshes the database only when a test actually makes database calls, improving test performance.
+
+
+### Helper Method: Logging in as a User
+
+
+In many tests, you create a user only to log in as that user. To simplify this, create a helper function `loginAsUser` that:
+
+
+- Accepts an optional user instance.
+- If no user is provided, creates a new one.
+- Logs in as the given or newly created user.
+- Returns the user instance for further use in tests.
+
+
+This reduces boilerplate and makes tests easier to read.
+
+
+Example helper:
+
+
+```php
+function loginAsUser($user = null)
+{
+    $user = $user ?: User::factory()->create();
+    actingAs($user);
+    return $user;
+}
+```
+
+
+Use this helper in your tests to replace manual user creation and login steps.
+
+
+---
+
+
+By organizing tests, cleaning up route references, optimizing database refreshes, and adding helper methods, your test suite becomes more maintainable and efficient. Now you're ready to move on to the next task.
+
+
+
+
+
+
+
+
+Implement a Login/Logout Functionality
+We want to ensure that members can log in and log out properly, and that the home page displays the correct links depending on the user's authentication status.
+
+
+Since we're using ChatStream, which is well-tested, we don't need to retest its internals. Instead, we focus on verifying that the login and logout links appear appropriately on the home page.
+
+
+### Testing Login and Logout Links on Home Page
+
+
+Add two tests to the home page test suite:
+
+
+- Confirm the "Log in" link appears when the user is **not** logged in.
+- Confirm the "Log out" link appears when the user **is** logged in.
+
+
+Both tests perform a GET request to the home page and assert the presence of the respective text and routes.
+
+
+### Implementing Login and Logout Links
+
+
+Initially, add a simple "Log in" link to the home page to make the first test pass.
+
+
+For the logout functionality, since it requires a POST request, implement a form with a POST method to the logout route provided by ChatStream. Include the CSRF token and a submit button labeled "Log out."
+
+
+Use Blade's `@guest` directive to show the login link only to guests, and `@auth` to show the logout form only to authenticated users.
+
+
+### Disabling Registration
+
+
+ChatStream enables registration by default through Laravel Fortify. Since we want to create user accounts manually, disable registration by commenting out or removing the registration feature in Fortify's configuration.
+
+
+Add a test to confirm that the registration page is not accessible (returns a 404).
+
+
+### Testing Logout on Dashboard
+
+
+Add a test to verify that the logout button appears on the dashboard page when the user is logged in.
+
+
+Make sure the logout route is correctly referenced and the button text matches.
+
+
+### Running Tests
+
+
+Run all tests to confirm that login and logout links behave correctly on both the home page and dashboard, and that registration is disabled.
+
+
+---
+
+
+This approach ensures your application properly handles authentication links and respects your user registration policies while leveraging ChatStream's tested features.
+
+
+
+
+Creating a Video Player with Laravel Livewire
+We've ensured that all courses are visible on the homepage and that users can see their purchased courses on the dashboard. Now, let's focus on showing users how to watch their purchased courses by creating a dedicated page.
+
+
+### Creating a Page Response Test
+
+
+Start by adding a new test in the pages response test suite:
+
+
+- Name it `ItGivesSuccessfulResponseForVideosPage`.
+- Create a course with an associated video.
+- Log in as a user.
+- Make a GET request to the course videos page.
+- Assert that the response is successful.
+
+
+Since the route already exists (used in the view), the test passes even though the controller method is empty.
+
+
+### Creating a Dedicated Page Test
+
+
+Create a new test `PageCourseVideosTest` to cover:
+
+
+- Access control: guests cannot access the page.
+- The page includes the video player component.
+- The first course video is shown by default.
+- A specific provided video is shown when requested.
+
+
+### Testing Guest Access
+
+
+Verify that guests are redirected to the login page when trying to access the videos page.
+
+
+### Testing Video Player Inclusion
+
+
+- Create a course.
+- Log in as a user.
+- Make a GET request to the videos page.
+- Assert the presence of the Livewire `video-player` component.
+
+
+### Creating the Video Player Component
+
+
+- Generate a Livewire component named `VideoPlayer`.
+- Add a public property `$video` to hold the current video.
+- The component will handle interactivity like switching videos or marking completion.
+
+
+### Showing the First Video by Default
+
+
+- Create a course with at least one video.
+- Log in and request the videos page without specifying a video.
+- Assert that the first video’s title is displayed.
+
+
+Initially, the test passes because no static data is provided. To improve:
+
+
+- Add a static title like "My Video" in the video factory.
+- Assert the presence of this title in the response.
+
+
+### Passing Video Data to the View
+
+
+- In the Livewire component, declare a public `$video` property.
+- In the controller, fetch the first video of the course via the `videos` relationship.
+- Pass the video to the view and then to the Livewire component.
+
+
+### Showing a Specific Provided Video
+
+
+- Create two videos for a course with distinct titles.
+- Update the route to accept an optional video parameter via slug.
+- In the controller, check if a video is provided; if not, default to the first video.
+- Pass the selected video to the view and Livewire component.
+- Assert that the correct video title is displayed.
+
+
+### Handling Slugs
+
+
+- Add a `slug` column to the videos table migration.
+- Update the video factory to generate slugs.
+- Use route model binding to resolve videos by slug.
+
+
+### Summary
+
+
+- Created tests to ensure proper access and display of course videos.
+- Built a Livewire `VideoPlayer` component for interactive video playback.
+- Passed video data from the controller to the view and component.
+- Handled default and specific video selection.
+- Added slug support for videos to enable clean URLs.
+
+
+With these steps, users can watch their purchased courses and navigate between videos seamlessly. The next step is to write dedicated tests for the Livewire component itself.
+
+
+
+
+Creating and Testing Video Components in Livewire
+Let's create tests for our video player component inside the Livewire directory.
+
+
+### Testing Video Details Display
+
+
+First, test that the component shows details for a given video. To do this:
+
+
+- Create a new course with a video using a factory.
+- Define the video's attributes such as title, description, and duration.
+
+
+Example:
+
+
+```php
+$course = Course::factory()->hasVideos(1, [
+    'title' => 'Video title',
+    'description' => 'Video description',
+    'duration' => 10,
+])->create();
+```
+
+
+- Instantiate the Livewire test for the player component, passing the video as a parameter.
+- Assert that the view contains the video title, description, and duration (e.g., "10 minutes").
+
+
+### Handling Migration Errors
+
+
+If you see errors like "no column named description" or "no column named duration", update your video migration:
+
+
+```php
+$table->text('description')->nullable();
+$table->integer('duration')->nullable();
+```
+
+
+Run migrations again to apply the changes.
+
+
+### Updating the Component View
+
+
+Make sure the video player view displays the description and duration:
+
+
+```blade
+<h1>{{ $video->title }}</h1>
+<p>{{ $video->description }}</p>
+<span>{{ $video->duration }} minutes</span>
+```
+
+
+### Testing Video Playback with Vimeo
+
+
+Next, test that the component shows the video player iframe for Vimeo videos.
+
+
+- Use the Vimeo ID from the video model.
+- Assert that the rendered HTML contains an iframe with the correct Vimeo player URL.
+
+
+Example assertion:
+
+
+```php
+->assertSeeHtml('<iframe src="https://player.vimeo.com/video/' . $video->vimeo_id . '"', false);
+```
+
+
+### Adding Vimeo ID to Migration and Factory
+
+
+If you get an error about missing `vimeo_id` column, add it to the migration:
+
+
+```php
+$table->string('vimeo_id')->nullable();
+```
+
+
+Update the video factory to generate a fake Vimeo ID:
+
+
+```php
+'vimeo_id' => $this->faker->uuid,
+```
+
+
+Also, ensure the factory provides title, description, and duration fields.
+
+
+### Fixing Relationship Issues
+
+
+If a test fails because a course has no video, define the relationship properly:
+
+
+```php
+public function videos()
+{
+    return $this->hasMany(Video::class);
+}
+```
+
+
+Use the factory to create a course with videos.
+
+
+### Final Test Run
+
+
+Run all tests to confirm everything passes. You should see all tests passing, confirming that:
+
+
+- Video details display correctly.
+- Vimeo iframe renders properly.
+- Database migrations and factories are correctly set up.
+- Relationships between courses and videos are correctly defined.
+
+
+This completes testing for watching purchased courses on a dedicated videos page.
+
+
+
+
+Always Make Time for Refactoring
+Let's not forget that for every new feature we build, we should spend some time refactoring the code as well. Now is the best time to refactor because we still have a good understanding of what we just built. In this case, the feature allows the user to see purchased courses.
+
+
+First, let's run our tests again. With 47 tests passing, that's great. Now is a good time to refactor the code.
+
+
+### Refactoring for Readability and Reusability
+
+
+When starting to test code, it's common to use static text, but since everything is working now, it's better to remove that. Let's create a new variable for the video because we'll use it multiple times:
+
+
+```php
+$video = $this->video;
+```
+
+
+Then, use the `$video` variable wherever needed, such as for the video title, description, and duration:
+
+
+```php
+{{ $video->title }}
+{{ $video->description }}
+{{ $video->duration_in_minutes }} minutes
+```
+
+
+This reduces code duplication and improves readability.
+
+
+Next, remove the use of the `state` method since it's no longer necessary. Instead, use the video variable directly.
+
+
+When passing the video ID, instead of providing the ID directly, call the video’s email ID property (assuming this is a unique identifier):
+
+
+```php
+$video->email_id
+```
+
+
+Using variables instead of hardcoded strings or IDs makes the code cleaner and easier to maintain.
+
+
+### Naming Conventions and Database Changes
+
+
+The duration property was initially named `duration`, but it's clearer to rename it to `duration_in_minutes` to indicate the unit explicitly.
+
+
+Changing the column name requires updating the database migration and the video factory accordingly.
+
+
+After renaming, running tests might fail with errors like:
+
+
+```
+has no column named duration
+```
+
+
+This indicates that the database schema and factory need to be updated to reflect the new column name.
+
+
+Update the video factory to fill the `duration_in_minutes` attribute:
+
+
+```php
+'duration_in_minutes' => 10,
+```
+
+
+After these changes, tests should pass again.
+
+
+### Avoiding Common Pitfalls
+
+
+Be careful when changing column names or properties because tests might appear to pass but actually fail silently if the data isn't correctly set.
+
+
+For example, using `minutes` instead of `minute` in strings can cause test failures. Make sure the strings in tests match exactly what the application outputs.
+
+
+### Improving Duration Display with a Method
+
+
+Instead of directly accessing the duration property in the view, it's better to create a method that returns a readable duration string. This centralizes the formatting logic.
+
+
+In the view, call this method:
+
+
+```blade
+{{ $video->getReadableDuration() }}
+```
+
+
+This will fail initially because the method doesn't exist yet, but that's expected.
+
+
+### Writing a Test for the Duration Method
+
+
+Create a feature test for the video model to verify the readable duration:
+
+
+```php
+public function test_it_gives_back_readable_video_duration()
+{
+    $video = Video::factory()->create([
+        'duration_in_minutes' => 10,
+    ]);
+
+
+    $this->assertEquals('10 minutes', $video->getReadableDuration());
+}
+```
+
+
+Make sure the video factory provides a valid course ID to satisfy database constraints:
+
+
+```php
+'course_id' => Course::factory(),
+```
+
+
+### Implementing the Duration Method
+
+
+In the video model, add the method:
+
+
+```php
+public function getReadableDuration(): string
+{
+    return $this->duration_in_minutes . ' minutes';
+}
+```
+
+
+This method returns the duration as a string with the unit appended.
+
+
+### Livewire Testing Improvements
+
+
+When testing Livewire components, you can use the `assertSeeHtml` method instead of `assertSee` with a second parameter. This is because Livewire escapes output automatically.
+
+
+```php
+$component->assertSeeHtml('Expected HTML content');
+```
+
+
+This makes tests cleaner and easier to write.
+
+
+### Final Checks
+
+
+After these changes, run all tests to ensure everything is passing. The test count should have increased by one due to the new feature test.
+
+
+This refactoring improves code clarity, maintainability, and test coverage while ensuring the application behaves as expected.
+
+
+
+
+Creating and Testing a Video Player in Laravel
+We have already ensured that a user can watch a purchased course and created our video player, but there is still more to do. Currently, we are testing that the video player shows the details of the given video and the video itself. However, the player should also display a list of all the videos in the course so users can switch between them. This is what we want to add next.
+
+
+To achieve this, we need a course with some videos. Let's create a course with three videos and define their titles so we can test against them:
+
+
+```php
+$course = Course::factory()->create();
+$videos = Video::factory()->count(3)->sequence(
+    ['title' => 'First Video'],
+    ['title' => 'Second Video'],
+    ['title' => 'Third Video'],
+)->create(['course_id' => $course->id]);
+```
+
+
+We will use the Livewire test helper to test the video player component, passing in a specific video from the course:
+
+
+```php
+Livewire::test(VideoPlayer::class, ['video' => $course->videos()->first()])
+    ->assertSee(['First Video', 'Second Video', 'Third Video']);
+```
+
+
+Running this test will fail because only the current video (first video) is shown, and the others are missing.
+
+
+## Adding the Video List to the Player View
+
+
+In the video player Blade view, we add a list to display all course videos:
+
+
+```blade
+<ul>
+    @foreach ($courseVideos as $courseVideo)
+        <li>{{ $courseVideo->title }}</li>
+    @endforeach
+</ul>
+```
+
+
+Running the test now will still fail because the `$courseVideos` variable is undefined.
+
+
+## Providing Course Videos to the Component
+
+
+Inside the Livewire component, we need to provide access to all videos of the course. We receive a single video object, so we use it to get the related course and then all videos of that course.
+
+
+Add a public property and use the `mount` method:
+
+
+```php
+public $courseVideos;
+
+
+public function mount(Video $video)
+{
+    $this->courseVideos = $video->course->videos;
+}
+```
+
+
+## Defining the Video-Course Relationship
+
+
+If `$video->course` is null, it means the relationship is not defined. In the `Video` model, define the relationship:
+
+
+```php
+public function course()
+{
+    return $this->belongsTo(Course::class);
+}
+```
+
+
+Now the test passes, and the video player shows all course videos.
+
+
+## Adding Links to Other Videos
+
+
+We want to ensure that the video list items are links to their respective video pages.
+
+
+In the test, check for the presence of links:
+
+
+```php
+$this->assertSeeHtml(route('course.videos', ['video' => $video->id]));
+```
+
+
+In the Blade view, update the list:
+
+
+```blade
+<ul>
+    @foreach ($courseVideos as $courseVideo)
+        <li>
+            <a href="{{ route('course.videos', ['video' => $courseVideo->id]) }}">
+                {{ $courseVideo->title }}
+            </a>
+        </li>
+    @endforeach
+</ul>
+```
+
+
+Run the tests for all three videos to ensure the links are present.
+
+
+## Testing the Video-Course Relationship
+
+
+In the `VideoTest` class, add a test to verify that a video belongs to a course:
+
+
+```php
+public function test_video_belongs_to_course()
+{
+    $video = Video::factory()->create();
+    $this->assertInstanceOf(Course::class, $video->course);
+}
+```
+
+
+This confirms the relationship works as expected.
+
+
+## Summary
+
+
+So far, we have:
+
+
+- Added a list of all course videos to the video player.
+- Defined the `course` relationship on the `Video` model.
+- Provided the list of course videos to the Livewire component.
+- Added links to switch between videos.
+- Tested the video-course relationship.
+
+
+This sets a solid foundation for the video player functionality, and we can continue refining and adding features from here.
+
+
+Mark a Video As Completed
+We want to add a feature that allows a user to mark a video as completed or not completed. This requires two new tests: one to mark a video as completed and another to mark it as not completed. This feature is important for video players and courses, as it helps users track their progress.
+
+
+### Setting Up the Test Environment
+
+
+First, we need a user. We'll create one using a user factory. Then, we need a course that contains a video. We'll give the video a title, such as "Course Video," so we can verify later that the user has completed this specific video.
+
+
+Before acting, we want to ensure the user has no completed videos. This means the user's videos relationship should initially return an empty collection.
+
+
+We also need to associate the course with the user by attaching it, so the user has access to the course.
+
+
+### Testing Video Completion
+
+
+We log in as the user using a helper method and test our Livewire player component by passing the course's first video.
+
+
+To mark a video as completed, we simulate calling a method on the Livewire component, for example, `markVideoAsCompleted`. This would correspond to a button the user clicks to mark the video as watched.
+
+
+After calling this method, we assert that the user's videos count increases to one and that the title of the watched video matches the expected title.
+
+
+### Defining the Videos Relationship
+
+
+Running the test initially fails because the `videos` relationship on the user model is not defined. We write a test to ensure a user can have multiple videos and then define the `videos` relationship as a many-to-many relationship on the user model:
+
+
+```php
+public function videos()
+{
+    return $this->belongsToMany(Video::class)->withTimestamps();
+}
+```
+
+
+### Creating the Pivot Table
+
+
+The test then fails because the pivot table for the many-to-many relationship does not exist. We decide to name this table `watched_videos` to reflect that it tracks videos a user has watched.
+
+
+We create a model and migration for `WatchedVideo` and add foreign keys for `user_id` and `video_id`:
+
+
+```php
+Schema::create('watched_videos', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained()->onDelete('cascade');
+    $table->foreignId('video_id')->constrained()->onDelete('cascade');
+    $table->timestamps();
+});
+```
+
+
+After running the migration, the test passes.
+
+
+### Implementing the Mark Video as Completed Method
+
+
+Back in the Livewire component, we add the `markVideoAsCompleted` method to attach the current video to the authenticated user's `videos` relationship:
+
+
+```php
+public function markVideoAsCompleted()
+{
+    auth()->user()->videos()->attach($this->video->id);
+}
+```
+
+
+We refresh the user instance after attaching to ensure the relationship is updated. Running the test now passes.
+
+
+### Testing Mark Video as Not Completed
+
+
+We create a second test to mark a video as not completed. This test is similar but starts with the user already having the video attached.
+
+
+We add a `markVideoAsNotCompleted` method to the Livewire component that detaches the video from the user's `videos` relationship:
+
+
+```php
+public function markVideoAsNotCompleted()
+{
+    auth()->user()->videos()->detach($this->video->id);
+}
+```
+
+
+Running this test confirms the video is removed from the user's watched videos.
+
+
+### Final Checks
+
+
+We run all tests to ensure no other code is broken. The test suite runs quickly and now includes these two new features for marking videos as completed or not completed.
+
+
+
+
+Refactoring Code and Enhancing PHP Relationships
+Now that we've added some code, it's a good idea to refactor it, starting with our tests.
+
+
+Previously, we used static text in our tests to verify video titles for a course. Let's remove that static text and make the tests dynamic.
+
+
+We can use PHP's spread operator to expand an array of video titles into multiple items in an array. For example:
+
+
+```php
+[
+    ...$course->videos->pluck('title')->toArray()
+]
+```
+
+
+This collects all video titles dynamically from the course's videos collection.
+
+
+Running the test now will fail for a different reason: a missing required route parameter. This happens because we need to provide actual video instances for the test.
+
+
+We can fix this by referencing specific videos using collection syntax:
+
+
+```php
+[
+    $course->videos->first()->title,
+    $course->videos[1]->title,
+    $course->videos[2]->title,
+]
+```
+
+
+This approach passes the titles of the first three videos dynamically.
+
+
+After updating, the tests pass, and the code is cleaner without hardcoded strings.
+
+
+Next, we noticed a relationship method named `videos` that actually refers to a pivot table called `watched_videos`. To improve clarity, rename the relationship method to `watchedVideos`:
+
+
+```php
+public function watchedVideos()
+{
+    return $this->belongsToMany(Video::class, 'watched_videos');
+}
+```
+
+
+Update all references in the code and tests from `videos` to `watchedVideos`.
+
+
+Similarly, rename the `courses` relationship to `purchasedCourses` for better readability and update all references accordingly.
+
+
+Running all tests after these changes helps identify any remaining references to old relationship names. Tests guide us to update those references, ensuring consistency.
+
+
+This process improves code readability and maintainability by using descriptive relationship names and dynamic test data, while tests help catch any missed updates.
+
+
+
+
+Creating Helper Methods for Efficient Testing
+When you find yourself repeating small blocks of code, such as creating a course with videos multiple times, it's a good idea to extract that logic into a helper function. This keeps your tests clean and easier to read.
+
+
+You can define a helper function directly inside your Pest test file since it's not a class. For example:
+
+
+```php
+function createCourseAndVideos(int $videosCount = 1): Course
+{
+    $course = Course::factory()->create();
+    Video::factory()->count($videosCount)->create(['course_id' => $course->id]);
+    return $course;
+}
+```
+
+
+This function creates a course and a specified number of videos (defaulting to one), returning the course instance for further use.
+
+
+Using named arguments when calling this function improves readability:
+
+
+```php
+createCourseAndVideos(videosCount: 3);
+```
+
+
+This makes it clear what the argument represents, especially for other developers reading your tests.
+
+
+### Testing Video Links in Views
+
+
+When testing views that list videos, you might want to ensure the current video’s link is not shown in the sidebar, as users should only be able to switch to other videos.
+
+
+Create a dedicated test for this scenario:
+
+
+```php
+it('does not include route for current video', function () {
+    $course = createCourseAndVideos();
+    $currentVideo = $course->videos->first();
+
+
+    $response = $this->get(route('course.videos', $course));
+
+
+    $response->assertDontSeeHtml(route('videos.show', $currentVideo));
+});
+```
+
+
+In your Blade view, update the sidebar logic to check if the video in the loop is the current video. If so, display only the title without a link; otherwise, show the link:
+
+
+```blade
+@foreach ($course->videos as $video)
+    @if ($video->id === $currentVideo->id)
+        <span>{{ $video->title }}</span>
+    @else
+        <a href="{{ route('videos.show', $video) }}">{{ $video->title }}</a>
+    @endif
+@endforeach
+```
+
+
+To improve readability and encapsulate logic, add a method in your video player component:
+
+
+```php
+public function isCurrentVideo(Video $videoToCheck): bool
+{
+    return $this->currentVideo->id === $videoToCheck->id;
+}
+```
+
+
+Then use this method in your view:
+
+
+```blade
+@if ($player->isCurrentVideo($video))
+    <span>{{ $video->title }}</span>
+@else
+    <a href="{{ route('videos.show', $video) }}">{{ $video->title }}</a>
+@endif
+```
+
+
+### Refactoring Benefits
+
+
+Refactoring right after implementing features is ideal because your understanding is fresh. It helps make your code more maintainable and expressive.
+
+
+Running your tests after refactoring ensures nothing breaks and your changes are safe.
+
+
+This approach keeps your tests concise, readable, and easier to maintain over time.
+
+
+
+
+
+
+
+
+
+
+
+
+Testing Livewire Components
+We have many tests for our Livewire component using the tools Livewire provides, and all tests pass, which is good. However, there's an interesting point: some methods like `markVideoAsCompleted` and `markVideoAsNotCompleted` are tested, but there are no buttons in the template connected to these methods. So, while the tests say the methods work, users have no way to trigger them.
+
+
+This highlights an important aspect of testing Livewire components: testing the class methods alone doesn't guarantee the UI elements are wired correctly.
+
+
+To address this, I created a package called **missing Livewire assertions** that adds new assertions to help verify if properties and methods are actually used or wired in the component's template.
+
+
+For example, it provides assertions like:
+
+
+- `assertPropertyWired('email')` to check if a property is used in the template.
+- `assertMethodWired('methodName')` to check if a method is wired to an HTML element like a button.
+
+
+To install the package:
+
+
+```bash
+composer require calebporzio/missing-livewire-assertions
+```
+
+
+Now, in your tests, before calling a method, you can assert that the method is wired to an element:
+
+
+```php
+$this->assertMethodWired('markVideoAsCompleted');
+```
+
+
+Running this assertion will fail if no button or element is wired to the method.
+
+
+To fix this, add a button in your Livewire component's Blade template:
+
+
+```html
+<button wire:click="markVideoAsCompleted">Mark as Completed</button>
+```
+
+
+Now the assertion passes.
+
+
+Similarly, add a button for `markVideoAsNotCompleted` and assert it in your tests.
+
+
+You can also assert that a method is **not** wired to an element using:
+
+
+```php
+$this->assertMethodNotWired('methodName');
+```
+
+
+This is useful when the UI changes after an action, such as hiding the "mark as completed" button once a video is marked completed.
+
+
+For example, in your Blade template, conditionally show buttons based on whether the user has watched the video:
+
+
+```blade
+@if ($user->watchedVideos->contains($video->id))
+    <button wire:click="markVideoAsNotCompleted">Mark as Not Completed</button>
+@else
+    <button wire:click="markVideoAsCompleted">Mark as Completed</button>
+@endif
+```
+
+
+In your tests, assert that after marking a video as completed, the "mark as completed" method is no longer wired, but the "mark as not completed" method is wired, and vice versa.
+
+
+This approach ensures that not only do your component methods work, but they are properly connected to the UI, providing a more robust testing strategy for Livewire components.
+
+
+
+
+Check if a User Has Already Watched a Video
+Inside our template, we had a complex check to determine if a user has already watched a video. This was hard to read and understand, indicating a need for refactoring.
+
+
+To improve readability, we created a method on the `Video` model called `alreadyWatchedByCurrentUser`. This method checks if the authenticated user has watched the video, allowing us to replace the complex template logic with a simple, descriptive method call.
+
+
+### Creating the `alreadyWatchedByCurrentUser` Method
+
+
+In the `Video` model, add:
+
+
+```php
+public function alreadyWatchedByCurrentUser(): bool
+{
+    return auth()->user()
+        ->watchedVideos()
+        ->where('video_id', $this->id)
+        ->count() > 0;
+}
+```
+
+
+This returns a boolean indicating whether the current user has watched the video.
+
+
+### Testing the Method
+
+
+We added tests to verify this behavior:
+
+
+- Test that the method returns `false` if the current user has not watched the video.
+- Test that it returns `true` if the current user has watched the video.
+
+
+We create a video and a user, authenticate the user, and check the method's return value accordingly.
+
+
+### Handling Authentication in Tests
+
+
+Some tests failed because there was no authenticated user. To fix this, we log in a user before each test using the `beforeEach` method in the test class:
+
+
+```php
+protected $loggedInUser;
+
+
+protected function setUp(): void
+{
+    parent::setUp();
+    $this->loggedInUser = User::factory()->create();
+    $this->actingAs($this->loggedInUser);
+}
+```
+
+
+This ensures an authenticated user is available for all tests.
+
+
+### Refactoring Tests to Use Logged-In User
+
+
+We updated tests to use the `$loggedInUser` property instead of creating new users in each test, improving clarity and reducing duplication.
+
+
+### Livewire Assertions
+
+
+With the Livewire assertion package, we can now also verify that methods or properties are properly wired to HTML elements in our Livewire templates, enhancing test coverage for component interactions.
+
+
+---
+
+
+This refactoring improves code readability, test reliability, and maintainability when checking if a user has watched a video.
+
+
+
+
+Managing Database Entries with Laravel Seeders and Migrations
+In our application, we need to add courses and videos to the database. Since this data is not user-generated, we must handle adding these items ourselves. There are two main approaches to this: using Laravel seeders or using migrations.
+
+
+## Seeders vs. Migrations
+
+
+### Seeders
+
+
+Laravel seeders are the most common way to add data to the database. You run them with the Artisan command:
+
+
+```bash
+php artisan db:seed
+```
+
+
+However, this approach requires coordination. You need to ensure that your team or deployment process runs the seeder command at the right time, and only once on the server.
+
+
+### Migrations
+
+
+Migrations typically manage database schema changes like creating tables or adding columns. Some developers also add data through migrations, which run automatically in order. This can be convenient because the data is inserted as part of the migration process.
+
+
+However, adding data in migrations can complicate testing. For example, when using the `RefreshDatabase` trait in tests, your database will contain seeded data, which might interfere with test expectations. You might need to add environment checks inside migrations to conditionally add data only in certain environments (e.g., production or testing), but this can make migrations messy and harder to maintain.
+
+
+## A Better Approach: Combining Seeders and Tests
+
+
+To have clearer control, you can mix seeders with tests to verify that your data is seeded correctly.
+
+
+### Writing Tests for Seeded Data
+
+
+Create a test called `DatabaseSeederTest` to ensure that after seeding:
+
+
+- The expected courses are added.
+- Courses are only added once, even if the seeder runs multiple times.
+- The expected videos are added.
+- Videos are only added once.
+
+
+### Example Test Structure
+
+
+1. Assert that the `courses` table is initially empty.
+2. Run the seeder command:
+
+
+```php
+$this->artisan('db:seed');
+```
+
+
+3. Assert that the expected number of courses exist.
+4. Assert that specific courses with given titles exist:
+
+
+```php
+$this->assertDatabaseHas('courses', ['title' => 'Laravel for Beginners']);
+$this->assertDatabaseHas('courses', ['title' => 'Advanced Laravel']);
+$this->assertDatabaseHas('courses', ['title' => 'TDD the Laravel Way']);
+```
+
+
+### Handling Duplicate Inserts
+
+
+If you run the seeder twice, it will insert duplicate courses. To prevent this, add a method in your seeder to check if the data already exists before inserting:
+
+
+```php
+protected function isDataAlreadyGiven(): bool
+{
+    return Course::whereIn('title', [
+        'Laravel for Beginners',
+        'Advanced Laravel',
+        'TDD the Laravel Way',
+    ])->count() === 3;
+}
+
+
+public function run()
+{
+    if ($this->isDataAlreadyGiven()) {
+        return;
+    }
+
+
+    // Insert courses here
+}
+```
+
+
+This way, the seeder only inserts data if it doesn't already exist, allowing you to run it safely multiple times, such as during deployments.
+
+
+## Summary
+
+
+- Seeders are the common way to add data but require manual execution.
+- Migrations can add data automatically but may complicate testing and environment management.
+- Writing tests to verify seeded data helps ensure correctness.
+- Adding checks in seeders to prevent duplicate inserts makes seeding idempotent and safe to run multiple times.
+- This approach improves clarity and reliability in managing static data like courses and videos.
+
+
+
+
+Creating and Testing Database Seeders in Laravel
+We also need to add videos to our test setup, similar to how we handle courses. First, ensure the videos table is empty, then run the database seed, and finally verify that the expected number of videos exist.
+
+
+Initially, the test fails because it checks the courses table instead of the videos table. After fixing that, the test confirms there are zero videos before seeding.
+
+
+Next, create a new seeder for videos. This seeder checks if the videos already exist to avoid duplication. It fetches the courses to associate videos correctly and then creates videos with predefined data for each course.
+
+
+After adding the video seeder to the main seeder class, rerun the test, which now passes.
+
+
+To be more precise, instead of just checking the total number of videos, verify that each course has the expected number of videos. For example, the beginner course has three videos, the intermediate course has three, and the advanced course has two.
+
+
+Using Pest's inspection API, you can write multiple expect calls for each course's videos count. Although Pest allows chaining these expectations, it's often clearer to keep them separate for readability.
+
+
+Additionally, ensure videos are only added once by running the seeder multiple times and confirming the video count remains consistent. This is handled by the seeder's initial check to prevent duplicate inserts.
+
+
+---
+
+
+Next, we want to add a test user for local development but avoid adding this user in production or testing environments.
+
+
+Write a test that asserts the user table is empty before seeding and contains one user after seeding in the local environment. Also, verify that no test user is added in production.
+
+
+Create a seeder that inserts a test user with predefined credentials but only if the environment is local.
+
+
+Add this seeder to the main seeder class and confirm the tests pass.
+
+
+---
+
+
+Because the test environment defaults to 'testing', you need to mock the application environment to 'local' during the test. This can be done by partially mocking the application and overriding the environment method to return 'local'.
+
+
+Apply the same approach to ensure no test user is added in production by mocking the environment accordingly.
+
+
+---
+
+
+In summary, these tests and seeders ensure:
+
+
+- Courses and videos are seeded correctly and only once.
+- Each course has the correct number of videos.
+- A test user is added only in the local environment.
+- Seeders are idempotent, allowing repeated runs without duplicating data.
+
+
+This setup allows you to run database seeds as often as needed without creating duplicate entries.
+
+
+
+
+First Look Through the Browser
+After 26 videos of following Test-Driven Development (TDD), we've built a lot without ever checking the browser. It's impressive how much can be accomplished without worrying about the UI initially. However, it's important to check the browser occasionally to see what we've actually built, so let's do that now.
+
+
+Opening the homepage, we see all the courses already added to the database, complete with their descriptions and a login button. The design is still basic, but functional. Clicking the login button brings up the login form, and since we added a local test user earlier, logging in works smoothly.
+
+
+### Simplifying Login with a Package
+
+
+Because we often need to log in repeatedly during development, it's helpful to streamline this process. There's a Laravel package called **laravel-login-link** that allows logging in with a single click via special links.
+
+
+To use it:
+
+
+1. Install the package via Composer.
+2. Optionally publish the config file (not necessary right now).
+3. Add a conditional check in your login blade file to include the login link component when working locally.
+4. Provide the email of the test user so the package knows which user to log in.
+
+
+After adding this, the login page shows a new link like "Developer login" or a custom label you provide, such as "Log in as test user." Clicking this link logs you in instantly, saving time during development.
+
+
+You can also specify a redirect URL so that after login, the user is taken to the dashboard or any other page:
+
+
+```php
+<x-login-link
+    email="test@example.com"
+    label="Log in as test user"
+    redirect-url="{{ route('pages.dashboard') }}"
+/>
+```
+
+
+### Viewing Purchased Courses and Videos
+
+
+After logging in, the dashboard shows purchased courses with titles and links to videos. The videos display correctly because they use real Vimeo IDs.
+
+
+However, when trying to access a different video, a 404 error occurs. Inspecting the URL reveals the problem: the video route requires both the course slug and the video slug, but the URL only contains the video slug.
+
+
+### Fixing the Video Route Bug with TDD
+
+
+Since we follow TDD, the fix starts with the test:
+
+
+- Locate the test that lists all course videos.
+- Notice it only provides the video parameter to the route, missing the course parameter.
+- Update the test to pass both the course and video parameters as an associative array:
+
+
+```php
+route('videos.show', ['course' => $course, 'video' => $video])
+```
+
+
+- Run the test; it should fail because the code is still incorrect.
+
+
+Next, fix the code in the video player view:
+
+
+- Update the route generation to include both course and video:
+
+
+```php
+route('videos.show', ['course' => $video->course, 'video' => $video])
+```
+
+
+- Run the test again; it should now pass.
+
+
+### Verifying in the Browser
+
+
+Refresh the page and check the video links. The URLs now include the course slug, and switching videos works correctly.
+
+
+### Best Practices for Bug Fixes
+
+
+When encountering bugs in a live application:
+
+
+- Write a failing test that reproduces the bug.
+- Fix the code to make the test pass.
+- This process ensures the bug is properly addressed and prevents regressions.
+
+
+### Cleaner Route Parameter Passing
+
+
+You can also pass route parameters as an indexed array without keys if the route parameters are in the correct order:
+
+
+```php
+route('videos.show', [$course, $video])
+```
+
+
+This makes the code cleaner and easier to maintain.
+
+
+---
+
+
+This approach keeps your application robust and maintainable, leveraging TDD to catch and fix issues effectively while improving developer experience with handy tools like login links.
+
+
+
+
+ Debugging Livewire Components in DevTools
+But when we check the page again, there's a "Mark as Completed" button. However, clicking it seems to do nothing. Checking the DevTools, specifically the network tab, we look for HTMX requests. Normally, interactions with Livewire components send requests to the backend, but here nothing happens. This indicates the functionality is not working as expected.
+
+
+The issue is that Livewire has not been included on the page. Looking at our course videos page, we see only the Livewire component is provided, but no other assets necessary for Livewire to function.
+
+
+An easy fix is to use the provided app layout, which comes with Chatstream. After switching to this layout, the navigation bar and styling appear, and the button works as expected. The network tab now shows requests being made to Livewire.
+
+
+## Cleaning Up the Layout and Adding a Header
+
+
+To tidy things up, go to the dashboard where the app layout is used. This layout includes a slot for a header, which we can utilize. Adding a header slot named "Videos" displays a header provided by Chatstream.
+
+
+## Reviewing and Refactoring the Test
+
+
+While checking the browser, we notice a test is passing but not for the right reasons. The test is called `PageCourseVideosTest`. It still uses static text, unlike other refactored tests.
+
+
+Let's remove the static `state` method and rewrite the test to dynamically provide course videos, focusing on the first one using the relationship method.
+
+
+Initially, the test fails because it checks for the first video object instead of the title of the first video. Fixing this, the test now works and looks cleaner.
+
+
+The test verifies that the page shows the title of the first video by default. Checking in the browser, the dashboard's videos page shows the first video titled "Welcome to this new course" with the video named "Intro". The title is displayed on the page.
+
+
+The page also lists all videos, so the first video's title appears multiple times. This means if we navigate to the second page, the first video's title is still present, causing the test to pass even though it shouldn't.
+
+
+## Improving the Test to Target Specific Markup
+
+
+We want the test to ensure the title appears only once, just beneath the video, not in the list.
+
+
+Looking at the markup, the video title is wrapped in an `<h3>` element along with the duration, while the list uses different markup.
+
+
+Instead of checking for plain text, we can assert the presence of the `<h3>` element with the title using the `assertSeeHtml` method.
+
+
+Wrap the title inside curly braces within double quotes to interpolate it properly.
+
+
+Running the test fails initially because the second parameter to `assertSeeHtml` escapes the content by default. We want to disable escaping by passing `false` as the second argument.
+
+
+Now the test passes, confirming the `<h3>` element with the title is present exactly once.
+
+
+## Reflections on Testing and Markup Changes
+
+
+This situation illustrates a common TDD experience: tests may pass but for the wrong reasons, especially after markup changes. When the title appears twice due to new markup, tests need to be updated to reflect the current app structure.
+
+
+It's always good to check the application in the browser to catch such issues. However, it's impressive how much you can build and test without constantly relying on the browser or getting distracted by design details.
+
+
+
+
+Integrating Paddle
+It wouldn't be a real video platform without the ability to purchase courses, so let's start integrating that functionality using Paddle as our payment provider. Paddle is similar to Stripe but has the added benefit of handling taxes, which is especially important for selling to users in Europe.
+
+
+### Integrating Paddle Checkout Overlay
+
+
+We'll use Paddle's checkout overlay, which opens a purchase form in an overlay when the buy button is clicked. This means we don't have to build or manage the payment form ourselves.
+
+
+After a purchase, Paddle sends a webhook request, which we can use to create a new user, assign the purchased product, and perform other necessary actions.
+
+
+### Testing the Checkout Button
+
+
+Since the checkout form is managed by Paddle, we can't test the form itself. Instead, we test that the checkout button is present on the course details page and that the necessary JavaScript library and setup code are included.
+
+
+### Setting Up the Course Model
+
+
+Add a new field to your `courses` table called `paddle_product_id` to link each course to its Paddle product.
+
+
+Update your course factory to include this field with the appropriate product ID.
+
+
+### Adding Paddle's JavaScript and Setup
+
+
+Include Paddle's JavaScript library in your page:
+
+
+```html
+<script src="https://cdn.paddle.com/paddle/paddle.js"></script>
+```
+
+
+Initialize Paddle with your vendor ID:
+
+
+```javascript
+<script>
+    Paddle.Setup({ vendor: 'YOUR_VENDOR_ID' });
+</script>
+```
+
+
+Store your Paddle vendor ID in your `.env` file and reference it in your configuration for easy management and caching.
+
+
+### Adding the Checkout Button
+
+
+Add a button with the class `paddle-buy` and a `data-product` attribute set to the Paddle product ID:
+
+
+```html
+<a href="#" class="paddle-buy" data-product="{{ $course->paddle_product_id }}">Buy Now</a>
+```
+
+
+### Writing Tests
+
+
+In your course details test, assert that:
+
+
+- The Paddle JavaScript library is included.
+- The Paddle setup script with the vendor ID is present.
+- The checkout button with the correct product ID is rendered.
+
+
+To avoid using your real vendor ID in tests, override the config value at the start of your test with a fake vendor ID.
+
+
+### Summary
+
+
+- Use Paddle's checkout overlay to simplify payment integration.
+- Store Paddle product IDs in your course model.
+- Include Paddle's JS library and initialize it with your vendor ID.
+- Add a checkout button with the appropriate data attributes.
+- Write tests to ensure the button and scripts are present without testing the external form.
+- Manage sensitive IDs via environment variables and config files.
+
+
+This approach allows you to integrate payments cleanly while keeping your tests reliable and your code maintainable.
+
+
+Testing the Checkout Functionality in Courses
+Let's run all the tests on this page, and some of them are failing now. The failure is due to a not-null constraint for the Pedal product ID because we haven't added it to our factory yet. We should have a course factory, and now we're going to add the Pedal product ID.
+
+
+By the way, I need to regenerate the helper code for Laravel Idea. After that, we should have auto-completion working again, which is pretty nice.
+
+
+I'm going to use a UUID, which is a string, for the Pedal product ID. Let's run all the tests for the course details page again. They are passing now. Let's also run all of our tests, as I saw some failing earlier.
+
+
+The failing tests are related to the Pedal product ID again, specifically in the database seeder test. This test checks that after seeding, we have the correct data inside our application. The database seeder is adding courses, but we haven't provided the Pedal product ID yet, so I'll add the real product ID to all the courses there.
+
+
+After running the tests again, everything works, and all 63 tests are passing. This confirms that the test side is working correctly.
+
+
+### Adding Links to Course Details
+
+
+Now, let's check the browser because our buy button should work. However, it seems we don't have any links to the course details pages yet. We probably forgot to add them.
+
+
+In the home page test, we want to ensure that we see links to the courses. Let's create three courses using the course factory:
+
+
+```php
+$firstCourse = Course::factory()->create();
+$secondCourse = Course::factory()->create();
+$lastCourse = Course::factory()->create();
+```
+
+
+Then, make a GET request to the homepage and assert that the links to the course details pages exist:
+
+
+```php
+$response = $this->get('/');
+$response->assertSee(route('course.details', $firstCourse));
+$response->assertSee(route('course.details', $secondCourse));
+$response->assertSee(route('course.details', $lastCourse));
+```
+
+
+This test should fail because there are no links on the homepage yet.
+
+
+To fix this, create a new link using the route helper to the course details page and wrap the course title inside this link in the view:
+
+
+```html
+<a href="{{ route('course.details', $course) }}">
+    <h2>{{ $course->title }}</h2>
+</a>
+```
+
+
+Run the test again; it might still fail because the courses are not marked as released. Add the `released` attribute to the courses:
+
+
+```php
+$course->released = true;
+```
+
+
+After running the test again, it should pass. Refreshing the page now shows the links, and the buy button appears on the course details page with the correct product ID.
+
+
+### Setting Up Pedal Sandbox Environment
+
+
+Clicking the buy button initially results in a "Page not found" error. This happens because we are using the sandbox version of Pedal, and we need to tell the library to use the sandbox environment.
+
+
+Where Pedal is set up in the code, provide the information that we're using the sandbox version:
+
+
+```php
+Pedal::setEnvironment('sandbox');
+```
+
+
+This setting should be applied before initializing Pedal itself.
+
+
+After this change, clicking the buy button shows the checkout page for the course.
+
+
+### Environment-Based Configuration
+
+
+To avoid setting the sandbox environment in production, wrap this configuration inside an environment check:
+
+
+```php
+if (app()->environment('local')) {
+    Pedal::setEnvironment('sandbox');
+}
+```
+
+
+Make sure this still works by testing again.
+
+
+---
+
+
+Now, the checkout button for courses works correctly, and the sandbox environment is only enabled locally.
+
+
+In the next videos, we will continue finishing the course purchasing feature.
+
+
+
+
+Validate and Store Paddle Requests
+Now that we have set up the ability to trigger the Paddle checkout overlay for purchasing courses, it's important to handle the backend processing of Paddle's webhook requests after a purchase.
+
+
+## Writing Feature Tests for Paddle Webhook
+
+
+Start by creating a feature test, for example, `WebhookPaddlePurchaseTest`. The two main things to test are:
+
+
+- That valid Paddle purchase requests are stored in the database.
+- That invalid requests (e.g., with invalid signatures) are not stored.
+
+
+Initially, assert that the webhook calls table is empty, then simulate a POST request to the webhook endpoint with valid data, and finally assert that a new webhook call record exists.
+
+
+## Paddle Webhook Data and Signature
+
+
+Paddle sends webhook requests containing various data fields such as earnings, order ID, fee, price, product ID, and importantly, a signature. This signature is used to verify the authenticity of the request.
+
+
+To test locally, you can simulate Paddle webhooks via their developer tools, sending data to your local environment through a tunnel (e.g., ngrok).
+
+
+## Using a Package for Webhook Handling
+
+
+Instead of manually creating the webhook call table and handling requests, you can use the `spatie/laravel-webhook-client` package. This package provides:
+
+
+- A model for webhook calls.
+- Middleware and routes to handle webhook requests.
+- Configuration for validation and processing.
+
+
+Install it via Composer:
+
+
+```bash
+composer require spatie/laravel-webhook-client
+```
+
+
+Publish the config file:
+
+
+```bash
+php artisan vendor:publish --provider="Spatie\WebhookClient\WebhookClientServiceProvider" --tag="config"
+```
+
+
+## Configuring the Package
+
+
+The config file `config/webhook-client.php` allows you to:
+
+
+- Specify the model used for webhook calls.
+- Define a validator class to validate incoming requests.
+- Define a job class to process the webhook asynchronously.
+
+
+## Creating a Custom Paddle Signature Validator
+
+
+Create a custom validator class implementing the package's `SignatureValidator` interface. Implement the `isValid` method to verify the Paddle webhook signature.
+
+
+For now, you can return `true` to allow all requests, then improve the validation logic later.
+
+
+Update the config to use your custom validator class.
+
+
+## Creating a Job to Process Paddle Purchases
+
+
+Create a job class extending `Spatie\WebhookClient\ProcessWebhookJob`. This job will handle the processing of valid webhook requests.
+
+
+Update the config to specify your job class.
+
+
+## Running Migrations
+
+
+Publish and run the package's migration to create the `webhook_calls` table:
+
+
+```bash
+php artisan vendor:publish --provider="Spatie\WebhookClient\WebhookClientServiceProvider" --tag="migrations"
+php artisan migrate
+```
+
+
+## Implementing Paddle Signature Verification
+
+
+Paddle provides documentation on verifying webhook signatures using their public key.
+
+
+Steps to verify:
+
+
+- Retrieve the Paddle public key from your config or environment.
+- Decode the signature from the request.
+- Remove the signature field from the request data.
+- Sort and concatenate the data fields.
+- Use `openssl_verify` with the public key and the signature to verify authenticity.
+
+
+Add the Paddle public key to your `.env` file and load it in your config:
+
+
+```env
+PADDLE_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
+```
+
+
+```php
+// config/services.php
+'paddle' => [
+    'public_key' => env('PADDLE_PUBLIC_KEY'),
+],
+```
+
+
+## Testing Signature Validation
+
+
+Update your custom validator's `isValid` method to perform the signature verification logic.
+
+
+Run your tests to ensure:
+
+
+- Invalid requests are rejected (not stored).
+- Valid requests pass validation and are stored.
+
+
+If the signature verification fails, the webhook request is rejected.
+
+
+---
+
+
+This setup ensures that your application securely handles Paddle webhook requests, storing only valid purchase notifications and processing them asynchronously via jobs.
+
+
+
+
+Managing Valid and Invalid Job Dispatching
+Now that we have a valid request, we want to ensure that a specific job is dispatched when the request is valid, and that no job is dispatched when the request is invalid.
+
+
+## Testing Job Dispatch for Valid Requests
+
+
+Start by faking the queue system in your test:
+
+
+```php
+Queue::fake();
+```
+
+
+Then, make a request with valid data. After that, assert that the expected job was pushed to the queue:
+
+
+```php
+$this->postJson('/pedal-purchase', $validData);
+
+
+Queue::assertPushed(HandlePedalPurchaseJob::class);
+```
+
+
+This confirms that the job dispatches correctly for valid requests.
+
+
+## Testing No Job Dispatch for Invalid Requests
+
+
+Similarly, fake the queue, make a request with invalid data (e.g., an empty array), and assert that no jobs were pushed:
+
+
+```php
+Queue::fake();
+
+
+$this->postJson('/pedal-purchase', []);
+
+
+Queue::assertNothingPushed();
+```
+
+
+This ensures that invalid requests do not dispatch jobs.
+
+
+## Summary of Tests
+
+
+At this point, you should have four key tests:
+
+
+- Storing a valid request succeeds.
+- Storing an invalid request fails.
+- A job is dispatched for a valid request.
+- No job is dispatched for an invalid request.
+
+
+Run all tests to verify nothing is broken:
+
+
+```bash
+php artisan test
+```
+
+
+With nearly 70 tests and many assertions, the application is well-covered.
+
+
+## Next Steps
+
+
+In the next video, we will implement the actual logic inside the job, such as storing a user, adding a product, and other related operations.
+
+
+
+
+Refactoring Code for Efficient Test Creation
+After creating several tests, it's a good idea to refactor the code to improve readability and maintainability. The existing code was somewhat messy, especially where validation data was duplicated across multiple requests.
+
+
+### Refactoring Validation Data
+
+
+- Extracted validation data into helper methods like `getValidPedalRequestData()` to centralize and reuse the data.
+- Created a similar helper method `getInvalidPedalRequestData()` that returns an empty array to represent invalid requests, improving test readability.
+- Updated all relevant tests to use these helper methods, making the tests easier to understand and maintain.
+
+
+### Faking the Queue System in Tests
+
+
+- Ensured that the queue system is faked in all tests that dispatch jobs to prevent actual job execution during testing.
+- Added queue faking in tests beyond just the job-specific ones, especially where the same request is called.
+- This avoids side effects and keeps tests isolated.
+
+
+### Extracting Validation Logic
+
+
+- Moved complex validation logic from the `isValid()` method into a dedicated `isPedalRequestValid()` method.
+- This separation makes the code cleaner and easier to follow.
+- The `isValid()` method now clearly indicates its purpose and delegates detailed checks to the helper method.
+
+
+### Running Tests
+
+
+- After refactoring, all tests were run to confirm they still pass.
+- The tests remain simple and effective, helping maintain code quality.
+
+
+---
+
+
+With the code cleaned up and tests solid, the next step is to implement the purchasing feature within the application.
+
+
+
+
+Creating and Testing a Purchase Handler Job
+We have already ensured that we can receive calls from our payment provider, Paddle. These calls are verified and stored inside the database. Additionally, a specific job is triggered, which is currently empty. Now it's time to fill this job and finally handle our valid purchase.
+
+
+As always, we start by creating a new test. It will be a feature test called `HandlePaddlePurchaseJobTest`.
+
+
+## Planning the Test
+
+
+We want to test the following:
+
+
+- It stores a Paddle purchase, which in our case is a product connected to a specific user.
+- If there is already a given user, the job uses that user instead of creating a new one.
+- It sends out a specific email to the user about the purchase.
+
+
+## Writing the Test
+
+
+We want to make sure that after running the job:
+
+
+- There is a new user in the database.
+- There is a new entry for the purchased course.
+
+
+To start, I like to assert that the relevant tables are empty:
+
+
+```php
+$this->assertDatabaseCount('users', 0);
+$this->assertDatabaseCount('purchase_courses', 0);
+```
+
+
+(Note: A new method `assertDatabaseEmpty` may be available in future Laravel releases, but currently, we use `assertDatabaseCount`.)
+
+
+Next, we import the necessary namespaces.
+
+
+We need some data inside our application:
+
+
+- A course, created via a course factory.
+- A valid Paddle product ID, which we get from our products.
+
+
+We also need to create a webhook call entry. This model comes from a package (by Spatie) that handles incoming webhook calls. Since we don't own this model, we won't create a factory for it; instead, we'll use the `create` method directly.
+
+
+We must fill all required fields for the webhook call model:
+
+
+- `name` (can be default)
+- `url` (not used in this test)
+- `payload`, which is an array containing important data from the webhook call, including:
+  - `email` (e.g., `test@test.at`)
+  - `name` (e.g., `test user`)
+  - `product_id` (the Paddle product ID to connect the webhook call to a specific course)
+
+
+Example of creating the webhook call:
+
+
+```php
+WebhookCall::create([
+    'name' => 'default',
+    'url' => 'http://example.com',
+    'payload' => [
+        'email' => 'test@test.at',
+        'name' => 'test user',
+        'product_id' => 34779,
+    ],
+]);
+```
+
+
+## Running the Job in the Test
+
+
+We can instantiate the job and call its `handle` method, passing the webhook call:
+
+
+```php
+$job = new HandlePaddlePurchaseJob($webhookCall);
+$job->handle();
+```
+
+
+## Assertions After Running the Job
+
+
+We assert that the user exists in the database with the expected email and name:
+
+
+```php
+$this->assertDatabaseHas('users', [
+    'email' => 'test@test.at',
+    'name' => 'test user',
+]);
+```
+
+
+For the purchased course, we assert that the relationship between the user and the course exists:
+
+
+```php
+$user = User::where('email', 'test@test.at')->first();
+$course = Course::where('paddle_product_id', 34779)->first();
+
+
+$this->assertDatabaseHas('purchase_courses', [
+    'user_id' => $user->id,
+    'course_id' => $course->id,
+]);
+```
+
+
+## Test Flow Summary
+
+
+1. Assert both `users` and `purchase_courses` tables are empty.
+2. Create a course and a webhook call.
+3. Run the job with the webhook call.
+4. Assert a new user exists with the webhook call details.
+5. Assert a new purchased course entry exists linking the user and course.
+
+
+## Implementing the Job Logic
+
+
+Initially, the test fails because the `handle` method does nothing.
+
+
+To fix this, create a new user inside the job's `handle` method:
+
+
+```php
+public function handle()
+{
+    $email = $this->webhookCall->payload['email'];
+    $name = $this->webhookCall->payload['name'];
+
+
+    $user = User::create([
+        'email' => $email,
+        'name' => $name,
+        'password' => bcrypt(Str::uuid()),
+    ]);
+
+
+    // Further logic to attach purchased course will follow
+}
+```
+
+
+We use a random password (via `Str::uuid()`) because users will be prompted to reset their password later.
+
+
+Running the test again shows a new failure related to the `purchase_courses` table.
+
+
+## Handling the Purchased Course
+
+
+Find the course by the Paddle product ID from the webhook call payload:
+
+
+```php
+$course = Course::where('paddle_product_id', $this->webhookCall->payload['product_id'])->first();
+```
+
+
+Attach the course to the user via the `purchasedCourses` relationship:
+
+
+```php
+$user->purchasedCourses()->attach($course);
+```
+
+
+## Final Test Run
+
+
+After adding this logic, the test passes, confirming that we can store a Paddle purchase correctly.
+
+
+
+
+Creating User-Specific Paddle Purchase Tests
+We proceed with a test to ensure that a pedal purchase is stored for a given user. Since this test is similar to previous ones, we copy the existing test and adjust it accordingly.
+
+
+### Setting Up the User
+
+
+Unlike before, we now require a user to exist in the database. We create a user with a specific email:
+
+
+```php
+$user = User::factory()->create([
+    'email' => 'test@test.it',
+]);
+```
+
+
+We assert that only one user exists in the database and verify the user's email and name.
+
+
+### Handling Duplicate Users
+
+
+The test initially fails due to a unique constraint violation on the user's email. This happens because the job attempts to create a new user with the same email, which is not desired.
+
+
+To fix this, in the job's `handle` method, we first check if the user already exists:
+
+
+```php
+$user = User::where('email', $payload['email'])->first();
+
+
+if (!$user) {
+    $user = User::create([
+        'email' => $payload['email'],
+        // other fields...
+    ]);
+}
+```
+
+
+This ensures we reuse existing users and avoid duplicates.
+
+
+### Testing Email Sending
+
+
+Next, we want to test that an email is sent to the user after a purchase.
+
+
+- Fake the mail system at the start of the test:
+
+
+```php
+Mail::fake();
+```
+
+
+- Create necessary data (user, course, webhook call).
+- Call the job's `handle` method.
+- Assert that a specific mailable was sent:
+
+
+```php
+Mail::assertSent(NewPurchaseMail::class);
+```
+
+
+### Creating the Mailable
+
+
+Since the `NewPurchaseMail` class doesn't exist yet, create it:
+
+
+```bash
+php artisan make:mail NewPurchaseMail
+```
+
+
+Import the class in the test and job files.
+
+
+### Finalizing Tests
+
+
+Run all tests to ensure they pass. Remember to fake the mail system in all tests that might trigger emails to prevent unwanted email sending during testing.
+
+
+### Summary
+
+
+- Create or reuse a user based on email to avoid duplicates.
+- Fake mail in tests to isolate email sending.
+- Assert that the correct mailable is sent.
+- Create necessary mail classes.
+- Keep tests clean and maintainable by faking mail where appropriate.
+
+
+The next step will be to refactor and clean up the new code added for these features.
+
+
+
+
+Refactoring Code and Testing Email Content
+It's refactoring time again, so let's improve the code from the last video. One thing I noticed is that we create a webhook call with a lot of data in every test. It's better to set this up once before each test.
+
+
+In PHPUnit, you can use the `setUp` method, and in Pest, the `beforeEach` method serves the same purpose. Let's create a setup method where we define a property called `dummyWebhookCall` and assign the webhook data to it. This way, every test has access to this dummy webhook call without repeating the code.
+
+
+Now, we can remove the webhook call creation from individual tests and simply use the `dummyWebhookCall` property. Running all tests confirms they still pass, and the tests look cleaner and more readable.
+
+
+---
+
+
+Next, let's test the new purchase email we added in the last video. This email should include purchase details, such as the specific course the user bought.
+
+
+Create a new feature test named something like `NewPurchaseMailTest`. In the test, create a new course using the course factory. Then, instantiate the mailable and assert that the email content includes:
+
+
+- A thank you message for purchasing
+- The course title
+- A login button with the correct login route URL
+
+
+Initially, the test will fail because the mailable doesn't yet receive the course data. Add a public property for the course in the mailable's constructor and pass the course instance when creating the mailable in the test.
+
+
+After fixing the test, you might encounter an error related to HTML special characters. Ensure that strings are passed correctly and that the app name is accessed properly via configuration.
+
+
+Once fixed, the test should pass, confirming that the email contains the expected content.
+
+
+---
+
+
+It's always a good idea to test your mails to verify that the content is correct. Testing mailables is straightforward: create an instance of the mailable and use assertion methods to check the content.
+
+
+Finally, run all tests to ensure nothing is broken. Expanding your test suite with mail tests improves confidence in your application.
+
+
+
+
+Testing the Payment Process Flow
+Over the last videos, we have written many tests to ensure the payment process for a user works as expected. We also tested that the checkout overlay is included in our application, as this now comes from Paddle. Additionally, we verified that when we receive a request from Paddle, we handle it properly by creating a new user, sending out an email, and recording a new purchase in our database. All tests indicate everything is working correctly.
+
+
+It's always a good idea to test the entire process manually in the browser to confirm everything functions as expected. To do this locally with our application, we need a few things.
+
+
+First, we need a public URL so that Paddle can send requests to our application. For this, we'll use a tool called Expose by BeyondCode, which provides a local tunnel and a public secured URL. It also includes a dashboard where we can see all incoming requests to our application.
+
+
+Next, we'll use Halo, another tool by BeyondCode, for testing emails. All emails sent from our application will be captured by Halo, allowing us to verify the email content without sending real emails to users.
+
+
+Finally, we need to configure Paddle to send webhook requests to our application's webhook endpoint. In the Paddle sandbox account, we set the webhook URL for one of our products, such as the "Level Up for Beginners" course. We update the webhook URL to use the new public URL from Expose and specify that Paddle should send a POST request with fields like email and name.
+
+
+After testing the webhook configuration, we verify that the webhook call is successful and that the data appears in our database. We remove any test users and webhook entries to start fresh.
+
+
+Now, we test the real checkout overlay API by purchasing a course through the browser. We use a test email address and apply a coupon code created in Paddle to avoid actual payment. When we click checkout, we observe the incoming webhook request in the developer tools network tab, confirming a 200 response.
+
+
+We inspect the request payload to see details such as the product ID and the signature, which verifies the request is from Paddle. Checking the database, we confirm a new user has been created and that the purchase record exists, linking the user to the correct course.
+
+
+Finally, we check Halo to see the emails sent during this process. We find two emails: one from testing the webhook and another confirming the course purchase, including the login link.
+
+
+This manual browser test confirms that the entire purchase process works as expected. While this was done locally, it's good practice to perform such tests when the platform is live to ensure everything functions correctly.
+
+
+The tests we wrote earlier have helped us reach this point, allowing us to successfully purchase a course through the browser.
+
+
+
+
+
+
+Creating a Command to Auto-Tweet New Courses
+Now that purchasing a course is tested and working, the last main task is to ensure that an admin can send out a tweet about a released course. This will be done via a console command that triggers a tweet announcing the new course.
+
+
+## Writing the Test for Tweeting About a Course Release
+
+
+We start by creating a new feature test called `TweetAboutCourseReleaseCommandTest`. The test will:
+
+
+- Fake the Twitter service to avoid sending real tweets during testing.
+- Create a course in the database.
+- Call the artisan command `tweet:about-course-release` with the course ID.
+- Assert that a specific tweet was sent with the text:  
+  *"I just released [Course Title]. Check it out: [Course URL]"*
+
+
+Example test snippet:
+
+
+```php
+Twitter::fake();
+
+
+$course = Course::factory()->create();
+
+
+$this->artisan('tweet:about-course-release', ['courseId' => $course->id]);
+
+
+Twitter::assertTweetSent("I just released {$course->title}. Check it out: " . route('pages.course-details', $course));
+```
+
+
+## Implementing the Twitter Facade
+
+
+Since the Twitter service does not exist yet, we create a `Twitter` facade extending Laravel's base facade:
+
+
+```php
+class Twitter extends Facade
+{
+    protected static function getFacadeAccessor()
+    {
+        return 'twitter';
+    }
+
+
+    public static function fake()
+    {
+        static::swap(new TwitterFake());
+    }
+}
+```
+
+
+Add the alias in `config/app.php`:
+
+
+```php
+'aliases' => [
+    'Twitter' => App\Facades\Twitter::class,
+],
+```
+
+
+## Creating the Twitter Fake
+
+
+Create a `TwitterFake` class to simulate sending tweets during tests:
+
+
+```php
+class TwitterFake
+{
+    protected array $tweets = [];
+
+
+    public function tweet(string $status): array
+    {
+        $this->tweets[] = $status;
+
+
+        return ['status' => $status];
+    }
+
+
+    public function assertTweetSent(string $expectedStatus): self
+    {
+        PHPUnit::assertContains($expectedStatus, $this->tweets);
+
+
+        return $this;
+    }
+}
+```
+
+
+This class stores all "sent" tweets in an array and provides an assertion method to verify a tweet was sent.
+
+
+## Creating the Console Command
+
+
+Generate a new console command `TweetAboutCourseRelease` with signature:
+
+
+```php
+protected $signature = 'tweet:about-course-release {courseId}';
+protected $description = 'Tweet about a course release';
+```
+
+
+In the command's `handle` method:
+
+
+- Retrieve the course by ID or fail.
+- Use the Twitter facade to send a tweet with the course title and URL.
+
+
+Example:
+
+
+```php
+public function handle()
+{
+    $course = Course::findOrFail($this->argument('courseId'));
+
+
+    Twitter::tweet("I just released {$course->title}. Check it out: " . route('pages.course-details', $course));
+}
+```
+
+
+## Running the Test
+
+
+With the facade, fake, and command implemented, running the test should pass, confirming that the tweet is "sent" when the command is executed.
+
+
+---
+
+
+This approach allows you to test console commands that interact with external services by faking those services and asserting expected behavior without side effects.
+
+
+
+
+Implementing Real and Fake Twitter Client
+Now that we know our test with the fake Twitter client is working, we want to ensure it also works with the real Twitter client. Currently, it won't because we haven't implemented the real Twitter client yet.
+
+
+To test this, comment out the fake client method and its assertion, then run the test. You'll get an error: *Call to undefined method tweet on the facade*. This happens because the facade tries to call the `tweet` method directly, but under the hood, every facade uses a service class, which we haven't created yet.
+
+
+## Creating the Real Twitter Client
+
+
+Create a new class called `TwitterClient` inside the `app` directory. Add a constructor and a `tweet` method that accepts a string parameter called `$status` and returns an array.
+
+
+Inside the `tweet` method, we want to call the real Twitter service. We'll use the `twitteroauth` package by Abraham, a well-established library for interacting with Twitter's API.
+
+
+Install it via Composer:
+
+
+```bash
+composer require abraham/twitteroauth
+```
+
+
+In the `tweet` method, instantiate the Twitter OAuth client and call the `post` method with the path `statuses/update` and the status message:
+
+
+```php
+use Abraham\TwitterOAuth\TwitterOAuth;
+
+
+class TwitterClient
+{
+    protected $twitter;
+
+
+    public function __construct(TwitterOAuth $twitter)
+    {
+        $this->twitter = $twitter;
+    }
+
+
+    public function tweet(string $status): array
+    {
+        $response = $this->twitter->post('statuses/update', ['status' => $status]);
+        return (array) $response;
+    }
+}
+```
+
+
+## Binding the Twitter Client in a Service Provider
+
+
+Since the facade looks for a class alias `Twitter` in the service container, we need to create a service provider to bind our `TwitterClient` and the Twitter OAuth client with credentials.
+
+
+Generate a service provider named `TwitterServiceProvider` and register it in your application.
+
+
+Inside the provider's `register` method, bind the Twitter OAuth client with credentials from your config:
+
+
+```php
+public function register()
+{
+    $this->app->singleton(TwitterOAuth::class, function ($app) {
+        return new TwitterOAuth(
+            config('services.twitter.consumer_key'),
+            config('services.twitter.consumer_secret'),
+            config('services.twitter.access_token'),
+            config('services.twitter.access_token_secret')
+        );
+    });
+
+
+    $this->app->singleton(TwitterClient::class, function ($app) {
+        return new TwitterClient($app->make(TwitterOAuth::class));
+    });
+
+
+    $this->app->alias(TwitterClient::class, 'Twitter');
+}
+```
+
+
+Add your Twitter API credentials to your `.env` file and reference them in `config/services.php`:
+
+
+```php
+'twitter' => [
+    'consumer_key' => env('TWITTER_CONSUMER_KEY'),
+    'consumer_secret' => env('TWITTER_CONSUMER_SECRET'),
+    'access_token' => env('TWITTER_ACCESS_TOKEN'),
+    'access_token_secret' => env('TWITTER_ACCESS_TOKEN_SECRET'),
+],
+```
+
+
+## Running the Test Again
+
+
+Run the test again. If you encounter an error about an undefined variable in the `compact` method, ensure you pass the `$status` variable properly.
+
+
+If you get a type error about the return value, cast the response object to an array as shown above.
+
+
+Disable exception handling temporarily to see real errors during testing.
+
+
+If you see an error like *bad authentication data*, it means your credentials are missing or incorrect.
+
+
+Once you provide valid Twitter credentials, running the test will post a real tweet.
+
+
+## Final Notes
+
+
+- After confirming the real Twitter client works, test again with the fake client to ensure both implementations function correctly.
+- Regenerate helper files for your IDE (e.g., PHPStorm) to recognize the Twitter classes and avoid false errors.
+- When adding environment variables, also update your `.env.example` file to document required keys for others.
+
+
+This completes the implementation and testing of both fake and real Twitter clients in your Laravel application.
+
+
+
+
+Twitter Client Refactoring
+Let's revisit our last test from the previous video. It already looks pretty good—there's no static text, which is something we usually try to refactor. I find this test clear and wouldn't change anything about it.
+
+
+However, I noticed something else. We've created two new files, `TwitterClient` and `TwitterFacade`, and both currently live directly under the `app` directory. Often, when implementing a feature, I create files without thinking too much about their location because I want to focus on implementation and testing first. Later, during refactoring, I organize them properly.
+
+
+Typically, classes that deal with external services go inside a `services` directory. So let's move these files accordingly.
+
+
+You can move these classes using your IDE (like PhpStorm) into a new `services` folder, and inside that, create a `Twitter` directory. Now both classes are neatly organized under `app/services/Twitter`.
+
+
+After moving the files, run your tests to ensure nothing broke. If you encounter errors, it’s likely due to namespace changes. Running `composer dump-autoload` will regenerate the autoloader and fix this issue.
+
+
+---
+
+
+## Service Provider and Dependency Injection
+
+
+We also created a service provider. Here's what it does:
+
+
+- Creates a new Twitter object with all necessary credentials.
+- When someone requests the Twitter service, it returns a new `TwitterClient` instance wrapping the Twitter object.
+
+
+In our tests, we fake the Twitter service to get a fake Twitter client. However, there's a potential problem: if we forget to fake the Twitter service in a test, the real Twitter client will be used, which can cause unintended side effects like sending real tweets.
+
+
+To prevent this, we want a *safety net* in our service provider.
+
+
+---
+
+
+## Adding a Safety Net for Non-Production Environments
+
+
+Inside the service provider, we can check the application environment:
+
+
+```php
+if ($this->app->environment() === 'production') {
+    return new TwitterClient($twitter);
+} else {
+    return new NullTwitterClient();
+}
+```
+
+
+This means:
+
+
+- In production, use the real Twitter client.
+- In local or testing environments, use a `NullTwitterClient` that does nothing.
+
+
+---
+
+
+## Creating a Null Twitter Client
+
+
+The `NullTwitterClient` class mimics the real Twitter client but its `tweet` method does nothing:
+
+
+```php
+class NullTwitterClient implements TwitterClientInterface
+{
+    public function tweet(string $status): array
+    {
+        // Do nothing and return an empty array
+        return [];
+    }
+}
+```
+
+
+This prevents accidental tweets during development or testing.
+
+
+---
+
+
+## Defining a Twitter Client Interface
+
+
+Since we now have multiple Twitter client implementations, it's best to define a common interface:
+
+
+```php
+interface TwitterClientInterface
+{
+    public function tweet(string $status): array;
+}
+```
+
+
+Both `TwitterClient` and `NullTwitterClient` implement this interface, ensuring they share the same public methods.
+
+
+Update `TwitterClient` to implement the interface:
+
+
+```php
+class TwitterClient implements TwitterClientInterface
+{
+    public function tweet(string $status): array
+    {
+        // Implementation here
+    }
+}
+```
+
+
+---
+
+
+## Updating Service Provider and Facade to Use the Interface
+
+
+In the service provider, bind the interface instead of a string key:
+
+
+```php
+$this->app->bind(TwitterClientInterface::class, function ($app) {
+    if ($app->environment() === 'production') {
+        return new TwitterClient($twitter);
+    }
+    return new NullTwitterClient();
+});
+```
+
+
+Similarly, update the facade to reference the interface class instead of a string:
+
+
+```php
+class TwitterFacade extends Facade
+{
+    protected static function getFacadeAccessor()
+    {
+        return TwitterClientInterface::class;
+    }
+}
+```
+
+
+This approach avoids hardcoding strings and makes renaming or refactoring easier.
+
+
+---
+
+
+## Summary
+
+
+- Moved external service classes into a dedicated `services/Twitter` directory.
+- Added a service provider that binds the Twitter client interface.
+- Created a `NullTwitterClient` to safely handle non-production environments.
+- Defined a `TwitterClientInterface` to enforce consistent method signatures.
+- Updated the service provider and facade to use the interface instead of strings.
+- This setup ensures tests won’t accidentally send real tweets if the Twitter service isn’t faked.
+
+
+Finally, while you could globally fake the Twitter service in all tests, I prefer explicitly faking it inside each test. This makes the test's intent clearer and easier to understand.
+
+
+
+
+Enhancing the User Experience
+Of course, we cannot leave this app forever with this work-in-progress design. It deserves a better, shiny, and modern appearance. This is a lot of work, and it's not what this course is about, so I’m going to do this now in the background. There will be a commit in the repository for you to check out if you're interested in how I did this.
+
+
+If you don’t have access to the repository yet, please send me an email at learn@christoph-ronpel.com, and I will provide you with access to the repository of this application.
+
+
+## New Design Overview
+
+
+Here it is—the new design I built for this application. Our slogan is *"A cast a day keeps bugs away."* This is for Laravel Casts.
+
+
+Now we can see our courses with a very clean look. This makes it much more fun to work with and enjoy the application.
+
+
+We have details for a course, including some information about it. You can log in as a test user and see the purchases your account has already made.
+
+
+When you go to one of the courses, you’ll notice a nice video player with a sidebar listing all the videos. You can switch between videos and mark them as completed.
+
+
+Everything is working as expected, thanks to the many tests we wrote earlier. While implementing the design, I had to change a few tests due to text field changes and similar updates, but you can see all of this inside the commit if you’re interested.
+
+
+I really like how we now have this pretty cool new design for our application.
+
+
+
+
+Measuring Code Coverage with PEST
+Since this course focuses on testing, it's important to discuss code coverage, which measures how much of your code is exercised by tests. This is applicable when using Pest as well.
+
+
+To enable code coverage, you need XDebug installed and configured properly. Specifically, XDebug's mode must include `coverage`.
+
+
+You can run Pest with the coverage flag, similar to PHPUnit:
+
+
+```bash
+./vendor/bin/pest --coverage
+```
+
+
+If you see an error like "code coverage driver not available," it usually means XDebug is not set to coverage mode. Edit your `xdebug.ini` or equivalent configuration file to include:
+
+
+```
+xdebug.mode=develop,debug,coverage
+```
+
+
+After enabling coverage, run your tests again. You'll see a report showing the percentage of your code covered by tests.
+
+
+For example, you might get 77.1% coverage, which is pretty good. Aim for at least 80% coverage, as 100% is often unrealistic due to untestable files or code.
+
+
+Review the coverage report to identify files with low or zero coverage. Focus on files you wrote, as vendor or framework files typically don't need testing.
+
+
+### Adding Tests for Twitter Clients
+
+
+Two files with zero coverage might be your `NullTwitterClient` and `TwitterClient`. It's a good idea to add unit tests for these.
+
+
+For the `NullTwitterClient`, write a simple test to ensure it returns an empty array when tweeting:
+
+
+```php
+public function test_returns_empty_array()
+{
+    $client = new NullTwitterClient();
+    $this->assertSame([], $client->tweet('test'));
+}
+```
+
+
+For the `TwitterClient`, since it depends on the Twitter OAuth service, mock that service using Pest's mock plugin:
+
+
+```php
+use Abraham\TwitterOAuth\TwitterOAuth;
+
+
+it('calls twitter oauth post method', function () {
+    $mock = mock(TwitterOAuth::class);
+    $mock->shouldReceive('post')
+         ->once()
+         ->with('statuses/update', ['status' => 'myTweetMessage'])
+         ->andReturn(['status' => 'myTweetMessage']);
+
+
+    $client = new TwitterClient($mock);
+    $response = $client->tweet('myTweetMessage');
+
+
+    expect($response)->toEqual(['status' => 'myTweetMessage']);
+});
+```
+
+
+### Testing the Twitter Service Provider
+
+
+You can also write a feature test to verify that the service container returns the correct Twitter client based on the environment:
+
+
+```php
+public function test_returns_null_twitter_client_in_testing()
+{
+    $client = app(TwitterClientInterface::class);
+    $this->assertInstanceOf(NullTwitterClient::class, $client);
+}
+```
+
+
+### Achieving 80% Coverage
+
+
+After adding these tests, rerun coverage reports. You should reach or exceed 80% coverage, which is a solid goal for your project.
+
+
+---
+
+
+Using code coverage tools in PHPUnit or Pest helps identify untested parts of your code and encourages writing meaningful tests. It's a valuable practice to maintain code quality and confidence in your application.
+
+
+
+
+Social Meta Tags
+One thing people often forget to implement and test are social meta tags. Every website has meta tags, some of which are specifically used by social networks like Twitter and Facebook. When you share a link on these platforms, they use the meta tags to display a preview image, title, description, and more. This is important because a nice preview encourages users to click and share your site.
+
+
+### Testing the Title Tag on the Home Page
+
+
+Let's start by testing that the home page includes the correct title tag. The expected title should use the application name (e.g., "Laracasts") followed by a dash and the page name, like "Home". For other pages, the suffix might be different, such as "Details".
+
+
+In your test, make a GET request to the home page, assert the response is OK, and check that the HTML contains the expected `<title>` tag. Remember to set the assertion to not escape HTML so you can test the tag properly.
+
+
+Initially, the test will fail because the default title is just the app name. The title is defined in the guest layout Blade file, so we need to modify that.
+
+
+### Passing Dynamic Titles to the Layout
+
+
+Modify your guest layout component to accept a `pageTitle` parameter with a default value (e.g., "Laracasts"). Use this parameter in the `<title>` tag instead of a hardcoded string.
+
+
+Then, in your home page Blade file, pass the page title as a parameter to the layout, for example:
+
+
+```blade
+<x-guest-layout :pageTitle="config('app.name') . ' - Home'">
+  <!-- page content -->
+</x-guest-layout>
+```
+
+
+After this, your test should pass, and the browser will display the correct title.
+
+
+### Testing Social Meta Tags
+
+
+Next, write a test to ensure the home page includes social meta tags such as:
+
+
+- Description
+- Open Graph (OG) type, URL, title, description, and image
+- Twitter card type (e.g., large image)
+
+
+This test will be more verbose because you need to assert the presence of multiple meta tags in the HTML.
+
+
+In your guest layout Blade file, create a new stack named `socialMeta` where you can push social meta tags from individual pages.
+
+
+In your home page Blade file, push the social meta tags to this stack, including description, OG tags, and Twitter card metadata.
+
+
+Make sure to use correct URLs and image paths, and verify the test passes.
+
+
+### Course Details Page Meta Tags
+
+
+Similarly, for the course details page (which is behind authentication), write tests to verify the page title and social meta tags reflect the current course's information.
+
+
+Ensure the course is marked as released before accessing the details page in tests.
+
+
+In the course details Blade file, pass the dynamic page title and push social meta tags with course-specific data such as course title, description, and image.
+
+
+Run your tests to confirm everything works.
+
+
+### Summary and Next Steps
+
+
+You have now implemented dynamic page titles and social meta tags for your home and course details pages, with tests to verify them.
+
+
+In the next video, you'll learn how to refactor this setup using a package that simplifies testing and managing meta tags, making your code cleaner and easier to maintain.
+
+
+Running your tests now should show all passing, with improved test coverage thanks to the new meta tag tests.
+
+
+
+
+
+
+
+
+
+
+Efficient SEO Testing with the Test-SEO Plugin
+In the last video, we included tests for meta tags and social tags, but the approach was messy and difficult to maintain. If any tag changes, you have to update all of them manually, which is cumbersome.
+
+
+There is a cleaner way using a package called **Test-SEO** by Drumpy92. This package helps test meta tags more elegantly by focusing on the content of the tags rather than the HTML structure.
+
+
+### Using Test-SEO
+
+
+You create a new SEO object from the response content of a request:
+
+
+```php
+$seo = new SEO($response->getContent());
+```
+
+
+Then you can assert specific meta tag contents directly:
+
+
+```php
+$seo->title()->toBe('Expected Title');
+$seo->description()->toBe('Expected Description');
+```
+
+
+This approach is much cleaner and more readable than manually parsing HTML.
+
+
+### Refactoring Tests
+
+
+You can replace the old verbose tests with Test-SEO assertions, making your tests easier to read and maintain.
+
+
+For example, testing Open Graph tags:
+
+
+```php
+$seo->openGraph()->type()->toBe('website');
+$seo->openGraph()->title()->toBe('Expected OG Title');
+```
+
+
+And Twitter card tags:
+
+
+```php
+$seo->twitter()->card()->toBe('summary_large_image');
+```
+
+
+### Benefits
+
+
+- Focus on tag content, not HTML.
+- Easier to read and update tests.
+- Helps ensure SEO tags are correct without brittle HTML parsing.
+
+
+### Summary
+
+
+Using Test-SEO simplifies testing meta and social tags, making your tests cleaner and more maintainable. It’s a great tool to add to your testing toolkit.
+
+
+
+
+Upgrading to PEST 2
+
+
+PEST version 2 has just been released, bringing several improvements such as speed enhancements for parallel testing, a profile option, compact printer, retry option, and more.
+
+
+## Upgrading to PEST Version 2
+
+
+Before upgrading, ensure your application is working as expected with your current setup.
+
+
+### Steps to Upgrade
+
+
+1. Update your `composer.json` to require PEST version 2:
+
+
+```json
+"require-dev": {
+    "pestphp/pest": "^2.0",
+    "pestphp/pest-plugin-mock": "^2.0",
+    "pestphp/pest-plugin-parallel": "^2.0",
+    "nunomaduro/collision": "^6.0",
+    "nunomaduro/laravel-pest": "^2.0",
+    "laravel/framework": "^10.0"
+}
+```
+
+
+2. Remove PHPUnit if present, as PEST will install it automatically.
+
+
+3. Update related plugins to their version 2 releases to maintain compatibility.
+
+
+4. Run:
+
+
+```bash
+composer update
+```
+
+
+### Handling Missing Plugins
+
+
+If you use plugins that don't yet have version 2 releases (e.g., Livewire Assertion plugin), you may need to wait or find alternatives.
+
+
+### Verify Tests
+
+
+Run your tests with:
+
+
+```bash
+./vendor/bin/pest
+```
+
+
+Ensure all tests pass as expected.
+
+
+## Performance Improvements
+
+
+PEST 2 offers improved parallel testing speeds. For example, tests that previously took 1.6 seconds may now run in about 1.06 seconds, with greater benefits expected for larger test suites.
+
+
+## Additional Notes
+
+
+- PEST 2 requires Laravel 10.
+- Review the official upgrade guide for any breaking changes or additional steps.
+- Test your application thoroughly after upgrading.
+
+
+## Next Steps
+
+
+In upcoming videos, explore new features introduced in PEST 2 and how to leverage them in your projects.
+
+
+
+
+Exploring New Features in Pest 2
+Pest version 2 introduces several new features aimed at improving the testing experience.
+
+
+### Compact Mode
+
+
+- Running tests with the `--compact` flag outputs a dot (`.`) for each test instead of the full test name.
+- This reduces console clutter, especially useful when you have many tests.
+
+
+### Profile Flag
+
+
+- The `--profile` flag runs all tests and reports the 10 slowest tests.
+- This helps identify performance bottlenecks in your test suite.
+- Useful for large projects with hundreds or thousands of tests.
+
+
+### To-Do Tests
+
+
+- You can mark tests as *to-do* to indicate they are planned but not yet implemented.
+- These tests show up with a to-do status in the test results.
+- This is more expressive than skipping tests, which is typically used for temporarily disabling tests.
+
+
+Example:
+
+
+```php
+test('some feature')->todo();
+```
+
+
+### Retry Flag
+
+
+- The `--retry` flag reruns only the failed tests from the previous run.
+- This is helpful when fixing a failing test and wanting to quickly verify the fix without running the entire suite.
+
+
+### Additional Improvements
+
+
+- Pest's PhpStorm plugin provides cleaner output and better integration.
+- These features collectively enhance developer productivity and test suite management.
+
+
+The next video will cover a cool plugin that comes with Pest 2.
+Architecture Testing in Pest 2
+Another really cool feature of Pest version 2 is architecture testing. Nuno has introduced a new architecture (ARC) plugin that is included with Pest by default, so you don't need to install it separately. This plugin allows you to make assertions about the architecture of your application.
+
+
+## Architecture Testing Examples
+
+
+One example is testing your models to ensure they are streamlined and only depend on the Laravel database namespace. This helps guarantee that models do not dispatch jobs, queue events, or use other classes that might clutter them. This rule helps keep your models clean, although you can decide how strict you want to be.
+
+
+Another useful test is to ensure that global debugging functions like `dd` or `dump` are not used anywhere in your application. These functions should only be used during debugging and should not appear in production code.
+
+
+### Example: Detecting Debug Statements
+
+
+You can create a test to scan your codebase and assert that debugging functions are not used:
+
+
+```php
+it('finds missing debug statements', function () {
+    expect()->not->toUse('dd');
+    expect()->not->toUse('dump');
+    expect()->not->toUse('ray');
+});
+```
+
+
+If you add a debugging statement like `dd('test')` in your code, this test will fail, alerting you to remove it before deployment.
+
+
+### Example: Restricting Facade Usage
+
+
+Another example is ensuring that the `Validator` facade is not used in your application. Instead, you might prefer using request validation methods inside your controllers.
+
+
+You can write a test to expect that the `Validator` facade class is not used:
+
+
+```php
+it('does not use the validator facade', function () {
+    expect()->not->toUse(Validator::class);
+});
+```
+
+
+If the facade is used anywhere, the test will fail. You can also configure exceptions for certain namespaces, such as third-party packages, by adding an ignore rule.
+
+
+## Benefits and Customization
+
+
+These architecture tests help enforce coding standards and prevent common mistakes like leaving debugging code in production or using undesired facades. You can be creative and tailor these rules to your application's needs.
+
+
+Nuno provides more examples in the Pest documentation on architecture testing, so it's worth checking out for additional ideas.
+
+
+If you haven't upgraded to Pest version 2 yet, it's not difficult and brings many new features that can improve your testing experience.
+
+
+Have fun testing!

@@ -1,0 +1,3234 @@
+﻿Measuring Your Database Performance
+One of the most important things you can do to speed up your Laravel applications is to measure your database's performance. Without doing this, you're essentially flying blind. You don't know how many queries you're running, how long those queries are taking, or how much data is actually coming back from the database.
+
+
+That's why on all of my Laravel projects, I like to use a tool called the Laravel Debug Bar. The Laravel Debug Bar is a profiling tool designed specifically for Laravel that gives you insights into the various metrics of your application.
+
+
+To illustrate this, I've set up a demo application that has a users page. It lists all the users in the database, including what company they belong to. I've seeded the database with a thousand companies, and each company has 50 users for a total of 50,000 users.
+
+
+## Installing Laravel Debug Bar
+
+
+The first thing we'll do is install the Laravel Debug Bar. We'll install it using Composer as a dev dependency because we only need this locally and never want it running in production, as it would expose sensitive information.
+
+
+Now that it's installed, let's go back to the browser and hit refresh. As you can see, we've successfully installed it, and it's been automatically added to the bottom of our page.
+
+
+## Key Metrics to Monitor
+
+
+The first thing I always like to look at is the **request duration**. How long is this page taking to load? Ideally, I want this to be less than 200 milliseconds or even 100 milliseconds if at all possible.
+
+
+The next thing I like to keep a close eye on is the **queries tab**. The primary thing I'm looking for here is how many queries are being run. This is often a great way to identify *n+1* issues.
+
+
+For example, let's go to the users controller and disable the company relationship eager load. Now if we hit refresh in the browser, we can see that we've gone from two database queries to 16 database queries. That makes sense since Laravel is now having to load the company one by one for each user.
+
+
+It's super important that you're able to catch these kinds of issues in local development as they often become much worse in production since you tend to have a lot more data there.
+
+
+Let's undo this change.
+
+
+The next thing I like to look at is how long each query is taking to run. You might only have one database query, but if it's slow, you still have a problem.
+
+
+For example, let's say we wanted to order our users by their name. We can easily do this by adding an `orderBy('name')` statement to our query.
+
+
+```php
+$users = User::with('company')->orderBy('name')->get();
+```
+
+
+If we go back to the browser and hit refresh, we can see that our users have been ordered. However, if we look at the Laravel Debug Bar, we can see that our combined query time has increased significantly. Previously, it was running at less than five milliseconds. Now it's taking roughly 30 milliseconds.
+
+
+This might be an indication that we need an index on our users' name column. Let's try adding that.
+
+
+We'll start by running a command to create a new migration for this index:
+
+
+```bash
+php artisan make:migration add_name_index_to_users_table --table=users
+```
+
+
+Now let's go to that migration file and add our new name index:
+
+
+```php
+public function up()
+{
+    Schema::table('users', function (Blueprint $table) {
+        $table->index('name');
+    });
+}
+
+
+public function down()
+{
+    Schema::table('users', function (Blueprint $table) {
+        $table->dropIndex(['name']);
+    });
+}
+```
+
+
+Now let's run our migrations:
+
+
+```bash
+php artisan migrate
+```
+
+
+Back in the browser, remembering that we're currently at a combined query time of 30 milliseconds, if we hit refresh, we're back down to less than five milliseconds. Much, much better.
+
+
+## Monitoring Memory Usage and Models
+
+
+Finally, the last thing I want to review is the **memory usage**.
+
+
+What you may not realize is the amount of memory your application uses is almost directly correlated to the performance of your application. But the problem with the memory usage metric is it's really hard to tell if something's actually wrong.
+
+
+For example, if your memory usage goes from four megabytes to six megabytes, that probably won't sound any alarm bells for you, but something might still be wrong.
+
+
+That's why I much prefer the **models tab**. This metric provides the same kind of feedback as the memory usage, except in a much more understandable way.
+
+
+The models metric keeps track of all the models that Laravel has retrieved from the database. Right now, we can see that we've currently loaded 16 companies from the database and 16 users.
+
+
+Let me show you how this can be useful. Let's go to the Company model and add a new `$with` eager load property for the users relationship.
+
+
+```php
+class Company extends Model
+{
+    protected $with = ['users'];
+
+
+    public function users()
+    {
+        return $this->hasMany(User::class);
+    }
+}
+```
+
+
+What this does is tell Laravel to automatically load the users relationship anytime a company is loaded.
+
+
+I'm not a big fan of this feature because I think it tends to create more problems than it solves. Our users page is a good example of this.
+
+
+If we refresh the page, keeping an eye on our models tab, we'll see that we go from 16 users to 816 users. That's a huge increase. But if we look at our memory usage, it's only gone up to six megabytes from the previous four megabytes.
+
+
+So that's what I mean when I say that the memory usage metric isn't that useful. It doesn't really give a great indication that something's wrong here.
+
+
+But looking at our models tab, we can see that something is definitely wrong. We're now loading 832 models from the database, even though we're only showing 16 users on the page and 16 companies.
+
+
+It's clear that adding the `$with` users property to the Company model has had a negative impact on the performance of our page.
+
+
+So there you have it. If you're not using the Laravel Debug Bar yet on your projects, be sure to install it and keep a special eye on these database metrics.
+
+
+
+
+Minimize Memory Usage
+In this lesson, we're going to look at how we can minimize our memory usage by only selecting the data we actually need from the database.
+
+
+Now, imagine you're building a blog and your blog has an archive page like this—a page that lists all your articles organized by the year they were posted. A page like this is pretty straightforward to implement.
+
+
+Let's have a look at how I did it with this demo app. We have a PostController which loads all the posts from the database. It eager loads the authors for those posts and orders them by the published_at date. From there, it groups them by the published_at year and returns them to our post Blade view.
+
+
+The view iterates through each year, outputting the year as a title, and then iterates through each post, displaying a link for the post with the title, as well as displaying the published_at date and the author name.
+
+
+This implementation seems reasonable enough, but let's take a closer look at the Laravel Debug Bar.
+
+
+## Analyzing Queries and Memory Usage
+
+
+Let's start by looking at the queries tab. We can see that we're selecting all the posts and all the authors for those posts. This seems totally fine.
+
+
+We also have our models tab here, which is grabbing 100 posts, which makes sense because that's what I seeded this database with, as well as 20 authors for those posts. Again, nothing to be concerned about.
+
+
+However, if we look at our memory usage here, this is kind of concerning. We're at 19.8 megabytes.
+
+
+I know for a fact that Laravel on my system uses roughly four megabytes worth of memory. Let me just show you for a second.
+
+
+If we go back to our PostController and just return "Hello World" here and hit refresh, you can see there are 3.7 megabytes of memory.
+
+
+So to be close to 20 megabytes of memory, that's quite high. What's causing it to go that high?
+
+
+Well, if you think about it, if we go back to the queries tab, you can see that we're selecting all the columns from our posts table.
+
+
+So even though on this page, we only need the post title, the date, and the author, we're still getting all the columns back from the database, which includes the article content—the body. The body of the article is quite large, and that's the reason why this page is using so much memory.
+
+
+## Selecting Only Needed Columns
+
+
+Let's update our query to select only the columns that we actually need.
+
+
+We'll go to our PostController and start by selecting the ID.
+
+
+The reason why I select the ID is because Eloquent expects this primary key to be there, so it's always good to just include it.
+
+
+We're also going to need the title, the slug for the URL, the published_at date, and finally, the author ID so we can eager load the authors.
+
+
+```php
+$posts = Post::select('id', 'title', 'slug', 'published_at', 'author_id')
+    ->with('author')
+    ->orderBy('published_at', 'desc')
+    ->get()
+    ->groupBy(function ($post) {
+        return $post->published_at->format('Y');
+    });
+```
+
+
+OK, let's refresh the page. We were at 19.8 megabytes, and now we're down to 4.35 megabytes. That's much, much better.
+
+
+## Optimizing Eager Loaded Relationships
+
+
+Let me show you one more little trick.
+
+
+You can use this same technique with your relationships.
+
+
+It's entirely possible that for your blog, you have additional author information—maybe a bio or social media links or whatever.
+
+
+So in the same way, we don't need all the columns for the posts, we really don't need all this extra information for the authors either.
+
+
+Really, all we need for this page is the author name.
+
+
+As it turns out, the `with` method allows you to provide a callback where you can actually modify the query.
+
+
+So let's do that.
+
+
+```php
+$posts = Post::select('id', 'title', 'slug', 'published_at', 'author_id')
+    ->with(['author' => function ($query) {
+        $query->select('id', 'name');
+    }])
+    ->orderBy('published_at', 'desc')
+    ->get()
+    ->groupBy(function ($post) {
+        return $post->published_at->format('Y');
+    });
+```
+
+
+Let's refresh the page now.
+
+
+If we look at the queries, you can see that we're now selecting only the `id` and `name` from the users table, which represents our authors.
+
+
+We can actually clean this up even a little bit more.
+
+
+Laravel actually provides a shortcut for this.
+
+
+So let's go back to the way it was before, where it was just eager loading the author as a string.
+
+
+Instead of using the callback to modify the query, this time just put a colon and the columns you want to select:
+
+
+```php
+$posts = Post::select('id', 'title', 'slug', 'published_at', 'author_id')
+    ->with('author:id,name')
+    ->orderBy('published_at', 'desc')
+    ->get()
+    ->groupBy(function ($post) {
+        return $post->published_at->format('Y');
+    });
+```
+
+
+If we hit refresh here, keeping an eye on the queries, you can see it's identical.
+
+
+This is a nice little shorthand just to avoid having to use that callback.
+
+
+## When to Use This Technique
+
+
+At this point, you might be wondering, should I be going back through my entire application and updating all my queries to only select the required columns?
+
+
+I would say probably not, at least not for all the pages.
+
+
+I tend to find this technique most useful on pages that interact with a lot of database records, such as index pages, export functions, and similar.
+
+
+The trick really is to just keep an eye on your memory usage.
+
+
+If you see it climbing like we did in this example, consider this technique to trim down the amount of data that you're pulling back from your database.
+
+
+
+
+Getting One Record From a Has-Many Relationships
+In this lesson, we're going to look at how we can get one record from a HasMany relationship in the most efficient way.
+
+
+Imagine you have a users page in your app that lists the user's name and email address. However, a request comes in to add a third column to display their last login date as well. This seemingly simple request actually presents some interesting complexity.
+
+
+Let's jump into the code.
+
+
+In this app, we're tracking logins in a separate table, which we can see in the logins table migration. Each login record includes the user ID, their IP address, and the date that they logged in.
+
+
+If we look at our User model, we can see that we have a HasMany logins relationship already set up. Pretty straightforward stuff.
+
+
+Let's start by adding the new last login date column to our users Blade template. We'll add a new table heading and then a new column for the last login date.
+
+
+### Naive Approach: Querying Each User's Last Login
+
+
+How exactly do we get the user's last login date?
+
+
+One solution is to simply run a query for each user to get this information:
+
+
+```php
+$user->logins()->latest()->first()->created_at->diffForHumans();
+```
+
+
+If we refresh the page in the browser, our new column has been added. However, if we look at the queries tab in the Laravel Debug Bar, we'll notice a problem: we're now running 17 database queries, and 15 of them are exactly the same. For every user displayed, we're running an additional query to get their last login.
+
+
+This is an *n+1* issue: if our page shows 50 users, we're executing 52 queries.
+
+
+### Attempted Fix: Eager Loading All Logins
+
+
+Let's try eager loading all the login records instead.
+
+
+In our UserController, add a `with('logins')` eager load to the query.
+
+
+In the Blade view, since we're working with a collection, we'll sort the login records using the `sortByDesc` method.
+
+
+Back in the browser, refreshing the page reduces the queries from 17 to 3: two for the users and one for the login records. Success!
+
+
+### New Problem: Loading Too Many Models
+
+
+However, looking at the models tab, each user has 500 login records seeded, and with 15 users on the page, that's 7,500 login records loaded from the database.
+
+
+Our memory usage jumps to over 13 megabytes, almost 10 megabytes more than before.
+
+
+Loading this many records consumes memory and requires additional computation since each record must be initialized and hydrated as an Eloquent model.
+
+
+This example is conservative; in real situations, you could load millions of records.
+
+
+Often, when we see *n+1* issues, we reach for eager loading to solve the problem, but here eager loading all this data is a much worse solution than running those 15 extra queries.
+
+
+### Considering Caching
+
+
+You might think to cache the last login on the users table, for example by adding a `last_login_id` foreign key column to the users table. Whenever a user logs in, create a new login record and update this column.
+
+
+Then, use a normal `lastLogin` relationship on the User model.
+
+
+This is a valid solution and denormalization can be appropriate, but caching can quickly become complicated.
+
+
+Before resorting to caching, let's look at another approach: using subqueries.
+
+
+## Using Subqueries to Get the Last Login Date
+
+
+Subqueries allow us to add extra columns to our query that are computed from another table. We can run a subquery within our users query to automatically get the user's last login date.
+
+
+In the UserController, remove the `with('logins')` eager load and add a subquery instead.
+
+
+Laravel supports selecting data from a subquery using the `addSelect` method.
+
+
+Here's how to do it:
+
+
+```php
+use App\Models\Login;
+
+
+$users = User::query()
+    ->addSelect(['last_login_at' => Login::select('created_at')
+        ->whereColumn('user_id', 'users.id')
+        ->orderByDesc('created_at')
+        ->limit(1)
+    ])
+    ->get();
+```
+
+
+This adds a computed column `last_login_at` to each user.
+
+
+Update the Blade view to display this new attribute:
+
+
+```blade
+{{ $user->last_login_at }}
+```
+
+
+Note that we no longer have the `diffForHumans` formatting because this is now a string, not a Carbon instance.
+
+
+Back in the browser, refreshing the page shows the last login date displayed unformatted.
+
+
+Looking at the Laravel Debug Bar, we see only 15 user models loaded, no login models, memory usage down to just over 4 megabytes, and only two database queries running.
+
+
+This is a huge improvement, all thanks to the subquery.
+
+
+### Understanding the Generated Query
+
+
+If we paste the query into a SQL client and format it, we see the `last_login_at` column is computed on the fly by a subquery that selects the latest `created_at` from the logins table where the user IDs match, limited to one result.
+
+
+If we remove the `limit(1)`, the query will error because the subquery returns more than one row.
+
+
+### Has This Just Moved the Problem?
+
+
+You might wonder if we've just moved the multiple query problem from Laravel to the database.
+
+
+The answer is yes and no.
+
+
+Yes, the database runs individual subqueries for each user, but databases are highly optimized for this kind of work and much better suited than Laravel or PHP.
+
+
+From Laravel's perspective, we're running only one query with one round trip from the web server to the database server, resulting in much better performance.
+
+
+## Fixing Date Formatting with Query-Time Casting
+
+
+Let's fix the date formatting.
+
+
+Back in the Blade view, adding `diffForHumans()` to `last_login_at` causes an error because it's a string, not a Carbon instance.
+
+
+Previously, this worked because the login model cast the `created_at` attribute to Carbon automatically.
+
+
+Now that we're getting the date directly in the users query, this casting doesn't happen.
+
+
+Laravel provides an elegant solution called *query-time casting*.
+
+
+Update the query to add a cast:
+
+
+```php
+$users = User::query()
+    ->addSelect(['last_login_at' => Login::select('created_at')
+        ->whereColumn('user_id', 'users.id')
+        ->orderByDesc('created_at')
+        ->limit(1)
+    ])
+    ->withCasts(['last_login_at' => 'datetime'])
+    ->get();
+```
+
+
+Now, in the Blade view, `diffForHumans()` works again:
+
+
+```blade
+{{ $user->last_login_at->diffForHumans() }}
+```
+
+
+Refreshing the page shows the nicely formatted date.
+
+
+## Moving Subquery Logic to a Model Scope
+
+
+Finally, let's move this subquery logic to a scope on the User model for better organization.
+
+
+In the UserController, replace the subquery with a scope call:
+
+
+```php
+$users = User::withLastLoginAt()->get();
+```
+
+
+In the User model, add the scope:
+
+
+```php
+public function scopeWithLastLoginAt($query)
+{
+    $query->addSelect(['last_login_at' => Login::select('created_at')
+        ->whereColumn('user_id', 'users.id')
+        ->orderByDesc('created_at')
+        ->limit(1)
+    ])->withCasts(['last_login_at' => 'datetime']);
+}
+```
+
+
+Refreshing the page confirms everything still works.
+
+
+Moving query builder logic like this from controllers to models makes controllers more expressive and allows easy reuse of the logic elsewhere in the application.
+
+
+In the next lesson, we'll take this technique one step further by using it to create dynamic relationships.
+
+
+
+
+Dynamic Relationships using Subqueries
+In the last lesson, we learned how to use subqueries to get a single record from a HasMany relationship in the most efficient way. Now we're going to take this technique one step further by using it to create dynamic relationships.
+
+
+Using a subquery to get the last login date was great, but what if we wanted to add additional information about the last login? For example, maybe we want to show the IP address of the last login as well. How would we do this?
+
+
+One option is to create another last login subquery scope for the IP address. Let's go to the User model and duplicate our existing `withLastLoginAt` scope, then modify it for the new IP address column. Of course, we'll remove the datetime casting because we don't need that for the IP address.
+
+
+Finally, update the Blade view to add the IP address after the last login date:
+
+
+```blade
+{{ $user->last_login_ip_address }}
+```
+
+
+If we hit refresh in the browser, the IP address appears. While this works, creating one-off subquery scopes each time feels tedious and could lead to many scopes. It would be nicer to work with an actual Login model like a normal relationship, especially if that model has helper methods or its own relationships.
+
+
+## Dynamic Relationships
+
+
+We can achieve this using dynamic relationships.
+
+
+Start by removing the two last login scopes in the User model. Next, create a new `lastLogin` belongsTo relationship:
+
+
+```php
+public function lastLogin()
+{
+    return $this->belongsTo(Login::class, 'last_login_id');
+}
+```
+
+
+Normally, for a belongsTo relationship to work, the users table needs a foreign key column—in this case, `last_login_id`. Since our users table does not have this column, we'll use a subquery to select it instead.
+
+
+Create a new `withLastLogin` scope:
+
+
+```php
+public function scopeWithLastLogin($query)
+{
+    $query->addSelect(['last_login_id' => Login::select('id')
+        ->whereColumn('user_id', 'users.id')
+        ->orderByDesc('created_at')
+        ->limit(1)
+    ])->with('lastLogin');
+}
+```
+
+
+This adds a computed `last_login_id` column and eager loads the `lastLogin` relationship automatically. Eloquent treats this computed column as if it were a real column, so everything works seamlessly.
+
+
+Update the query in the UserController by removing existing scope calls and adding the new `withLastLogin` scope:
+
+
+```php
+$users = User::withLastLogin()->paginate();
+```
+
+
+In the Blade view, instead of using the `last_login_at` attribute, use the `lastLogin` relationship to access properties:
+
+
+```blade
+{{ $user->lastLogin->created_at->diffForHumans() }}
+{{ $user->lastLogin->ip_address }}
+```
+
+
+Refreshing the browser shows everything works as expected.
+
+
+## Query and Model Insights
+
+
+Looking at the queries, we have:
+
+
+- One query for the user's pagination count.
+- A second query selecting users, including the dynamic subquery for `last_login_id`.
+- A third query eager loading all last login records for those users.
+
+
+The models tab shows only 15 login records and 15 user records loaded.
+
+
+### Important Note on Lazy Loading
+
+
+You cannot lazy load dynamic relationships because unless you explicitly call the `withLastLogin` scope, the `last_login_id` won't be present on the model. This isn't usually an issue since dynamic relationships are typically used to solve performance problems where lazy loading is not ideal.
+
+
+## Why Not Use a HasOne Relationship with Order By?
+
+
+You might wonder if we could have avoided this complexity by using a `hasOne` relationship with an order by clause.
+
+
+Let's test this by updating the `lastLogin` relationship to a `hasOne` with ordering:
+
+
+```php
+public function lastLogin()
+{
+    return $this->hasOne(Login::class)->latestOfMany();
+}
+```
+
+
+Disable the `withLastLogin` scope and refresh the browser. This works and loads only 15 login and 15 user records.
+
+
+However, looking at the queries, we're back to running 17 queries, reintroducing the *n+1* issue.
+
+
+Eager loading the `lastLogin` relationship reduces queries to three, but the models tab shows 7,500 login records loaded again, causing the same performance problem as before.
+
+
+This happens because Laravel can't apply a limit when eager loading the `lastLogin` relationship, as it needs multiple records—one for each user.
+
+
+If you try to force a limit on the `lastLogin` relationship, you'll get errors because the view assumes each user has a last login record, but the query returns only one record for all users.
+
+
+Adding a conditional in the view shows only one user has last login information, confirming the issue.
+
+
+## Conclusion
+
+
+While a `hasOne` relationship with ordering can get close, it ultimately runs into the same performance issues.
+
+
+This illustrates how powerful using subqueries to create dynamic relationships is, providing efficient, expressive, and performant access to related data.
+
+
+
+
+Calculate Totals Using Conditional Aggregates
+
+
+In this lesson, we're going to look at how to calculate totals in the database using conditional aggregates.
+
+
+To illustrate this, I've set up a demo app which tracks customer feature requests. Each feature request has a title, a status, and a bunch of comments associated with it.
+
+
+Imagine a new requirement comes in to add some status badges to the top of the page to show how many feature requests are in each step of the process. The design work has already been completed.
+
+
+Let's jump into our Features Blade view and uncomment that HTML. If we hit refresh in the browser, we can see our new status badges.
+
+
+However, if we look at our FeaturesController, we can see that we're just passing in some placeholder values right now.
+
+
+### Calculating Totals with Multiple Queries
+
+
+One solution is to run separate database queries to calculate the total for each status. For example:
+
+
+```php
+$requestedCount = Feature::where('status', 'requested')->count();
+$plannedCount = Feature::where('status', 'planned')->count();
+$completedCount = Feature::where('status', 'completed')->count();
+```
+
+
+If we hit refresh in the browser, we get our totals. However, the Laravel Debug Bar shows that we're running three database queries to get these totals.
+
+
+This isn't a big deal with only three statuses, but what if there were five, ten, or more? This approach doesn't scale well.
+
+
+### Using Conditional Aggregates in a Single Query
+
+
+There's a better way: calculate these totals in a single database query using conditional aggregates.
+
+
+In TablePlus, you might write a query like this:
+
+
+```sql
+SELECT COUNT(*) FROM features;
+```
+
+
+This returns the total number of features.
+
+
+You can add conditions inside aggregate functions using a CASE statement:
+
+
+```sql
+SELECT
+    COUNT(CASE WHEN status = 'requested' THEN 1 END) AS requested,
+    COUNT(CASE WHEN status = 'planned' THEN 1 END) AS planned,
+    COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed
+FROM features;
+```
+
+
+Running this returns counts for each status in one row. For example, 44 requested, 6 planned, and 10 completed, totaling 60 features.
+
+
+### Implementing Conditional Aggregates in Laravel
+
+
+Let's update the FeaturesController to run this query efficiently.
+
+
+Remove the individual queries and start with a new single query using the query builder:
+
+
+```php
+$totals = Feature::toBase()
+    ->selectRaw("
+        COUNT(CASE WHEN status = 'requested' THEN 1 END) AS requested,
+        COUNT(CASE WHEN status = 'planned' THEN 1 END) AS planned,
+        COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed
+    ")
+    ->first();
+```
+
+
+We use `toBase()` because we don't want Eloquent models returned, just a collection of totals.
+
+
+Using `selectRaw` allows us to write the raw SQL with conditional counts and aliases.
+
+
+If we hit refresh in the browser, the status badges are correct, and the Laravel Debug Bar shows only one query is run to get all totals.
+
+
+### Bonus: Using Filter Clauses in PostgreSQL
+
+
+If you're using PostgreSQL, you can achieve the same with filter clauses, which are often more readable and can be faster.
+
+
+Example:
+
+
+```php
+$totals = Feature::toBase()
+    ->selectRaw("
+        COUNT(*) FILTER (WHERE status = 'requested') AS requested,
+        COUNT(*) FILTER (WHERE status = 'planned') AS planned,
+        COUNT(*) FILTER (WHERE status = 'completed') AS completed
+    ")
+    ->first();
+```
+
+
+Filter clauses allow you to write conditions using normal `WHERE` statements inside aggregates.
+
+
+Refreshing the browser shows the same correct results.
+
+
+Filter clauses can be faster than CASE statements, so if you're using PostgreSQL, definitely consider this method.
+
+
+---
+
+
+This technique lets you efficiently calculate multiple conditional totals in a single query, improving performance and scalability.
+
+
+
+
+Optimize Circular Relationships
+Here we see that Neil has posted a feature request and other customers have responded. It would be great if, under Neil's name, we show an author's badge anytime he responds to his own feature request.
+
+
+I've already stubbed this out in our feature Blade view, so let's scroll down and uncomment that. Refreshing the page shows the new author's badge, but it's been added to all users, not just Neil.
+
+
+Let's add a conditional to check that the comment was actually made by the author. The `isAuthor` method doesn't exist yet, so let's add it.
+
+
+```php
+public function isAuthor()
+{
+    return $this->feature->comments->first()->user_id === $this->user_id;
+}
+```
+
+
+Refreshing the page now shows the badge only for Neil, which is exactly what we want.
+
+
+## Identifying Performance Issues
+
+
+However, looking at the Laravel Debug Bar, we see serious issues: 85 database queries have been run, indicating a severe *n+1* problem. The models tab shows 1,722 comments loaded, which is excessive.
+
+
+Backing up this change, previously we had only 41 comments, one feature, and 19 users loaded with just three queries, which is preferable.
+
+
+Let's re-enable the badge and refresh to get back to this state.
+
+
+## Attempting to Fix with Eager Loading
+
+
+We need to add eager loading to the controller's show method.
+
+
+We're already loading all comments and users for the feature, but for the `isAuthor` method to work, each comment needs its feature loaded, and that feature's comments loaded as well.
+
+
+Add eager loading for `comments.feature.comments`:
+
+
+```php
+Feature::with('comments.user', 'comments.feature.comments')->findOrFail($id);
+```
+
+
+Refreshing reduces queries to five, better but still not ideal.
+
+
+The models tab shows 82 comments and two features loaded, whereas we only have 41 comments and one feature.
+
+
+## Understanding the Problem
+
+
+Looking at the queries, we see:
+
+
+- Loading the feature
+- Loading comments for that feature
+- Loading users for those comments
+- Then loading the feature again
+- Loading comments again
+
+
+This is a circular eager loading problem, like Russian dolls nested inside each other.
+
+
+## A Better Approach: Manually Setting Relationships
+
+
+Let's remove the second eager load and instead manually set the feature relationship on each comment using Eloquent's `setRelation` method.
+
+
+```php
+$feature = Feature::with('comments.user')->findOrFail($id);
+
+
+foreach ($feature->comments as $comment) {
+    $comment->setRelation('feature', $feature);
+}
+```
+
+
+Refreshing now shows only three queries: one for the feature, one for comments, and one for users.
+
+
+The models tab shows 19 users, 41 comments, and one feature loaded — exactly what we want.
+
+
+## Why This Works
+
+
+The `setRelation` method assigns a loaded relationship to a model without querying the database again.
+
+
+Eloquent uses this internally when eager loading relationships.
+
+
+Here, we've manually eager loaded the feature for all comments without extra queries because the feature was already in memory.
+
+
+## Summary
+
+
+When dealing with circular relationships, avoid redundant eager loading that causes excessive queries and duplicate data.
+
+
+Instead, use the `setRelation` method to manually assign relationships already loaded in memory.
+
+
+This approach optimizes performance and keeps your queries efficient.
+Multi-Column Searching
+In this lesson, we're starting a mini-series where we build out a search feature using string matching with the SQL `LIKE` operator.
+
+
+Imagine you have a users page where, when someone types a search term, we want to filter the results to only users whose first name, last name, or company name matches the term.
+
+
+This application has two models: User and Company, where every user belongs to a company.
+
+
+The UsersController is set up to grab users from the database, eager load their companies, and paginate the results.
+
+
+The database is seeded with 10,000 companies, each having 10 users, totaling 100,000 users—enough data to identify potential performance issues.
+
+
+The first step is to update the query in the UsersController to call a new `search` scope, passing the search term from the query string.
+
+
+Next, we add this `search` scope to the User model:
+
+
+```php
+public function scopeSearch($query, $terms)
+{
+    $keywords = collect(explode(' ', $terms))
+        ->filter()
+        ->values();
+
+
+    foreach ($keywords as $keyword) {
+        $query->where(function ($query) use ($keyword) {
+            $searchTerm = '%' . $keyword . '%';
+
+
+            $query->where('first_name', 'like', $searchTerm)
+                ->orWhere('last_name', 'like', $searchTerm)
+                ->orWhereHas('company', function ($query) use ($searchTerm) {
+                    $query->where('name', 'like', $searchTerm);
+                });
+        });
+    }
+}
+```
+
+
+Here's how this works:
+
+
+- The search terms are split into individual keywords.
+- Each keyword is wrapped in `%` wildcards for partial matching.
+- For each keyword, the query checks if the user's first name or last name matches.
+- It also checks if the related company's name matches using `orWhereHas`.
+- Each keyword's conditions are wrapped in a closure to ensure proper grouping.
+
+
+Testing the search with terms like "Bill Gates Microsoft" works as expected.
+
+
+Looking at the generated SQL query, it selects all columns from the users table and applies a large `WHERE` clause that checks each keyword against the first name, last name, and company name.
+
+
+Pagination is applied with limit and offset.
+
+
+Currently, the combined query time is about 326 milliseconds.
+
+
+In the next lesson, we'll explore how to improve this performance by adding database indexes.
+
+
+
+
+Getting LIKE to use an Index
+In the last lesson, we wrote a search scope that filters users by their first name, last name, or company name. We tested it with the search term "Bill Gates Microsoft" and saw the expected results. However, the combined query time was 326 milliseconds, which felt a bit slow.
+
+
+In this lesson, we'll introduce some database indexes to improve query performance. Generally, I start by adding indexes to the columns involved in the query—in this case, the user's first name, last name, and the company's name.
+
+
+Let's add an index to the `name` column in the companies migration, and indexes to the `first_name` and `last_name` columns in the users migration.
+
+
+After running the migrations and seeding the database fresh with:
+
+
+```bash
+php artisan migrate:fresh --seed
+```
+
+
+we check the browser again. Surprisingly, the query time remains around 329 milliseconds, showing no improvement.
+
+
+Verifying in TablePlus confirms the indexes have been added correctly.
+
+
+### Investigating Why Indexes Aren't Used
+
+
+To understand why the indexes aren't helping, copy the generated query from the browser and paste it into TablePlus. Run an `EXPLAIN` on the query to analyze its execution plan.
+
+
+Pay attention to the `possible_keys` and `key` columns:
+
+
+- `possible_keys` shows indexes that *could* be used.
+- `key` shows indexes that are actually used.
+
+
+We see that the new indexes on users' first name, last name, and company name are *not* being used. Only the primary key on the companies table is used.
+
+
+One reason is the wildcard prefix (`%`) in the search terms. MySQL cannot use an index if the search term starts with a wildcard.
+
+
+### Removing the Wildcard Prefix
+
+
+Remove the leading `%` from the search terms and rerun the query.
+
+
+Now, the indexes on the users' first and last names appear as possible keys, but still aren't used. The company name index is also a possible key for the subquery but not used.
+
+
+### Why Are Indexes Still Not Used?
+
+
+Determining why indexes are not used can be challenging. To isolate the problem, disable the company's subquery and run the explain again.
+
+
+Now, the users' first and last name indexes are used.
+
+
+Adding the wildcard prefix back causes the indexes to disappear again.
+
+
+### Summary of Issues
+
+
+Two main issues prevent index usage:
+
+
+1. The wildcard prefix at the start of the search term.
+2. The company's subquery in the search.
+
+
+We need to fix both to get indexes working.
+
+
+### Fixing the Wildcard Prefix Issue
+
+
+Go back to the User model and remove the wildcard prefix from the search terms.
+
+
+Note that this limits search to columns starting with the search term, which is generally acceptable but introduces an edge case: multi-word company names like "Microsoft Corp" won't match correctly.
+
+
+This happens because the query searches for "Microsoft" (which matches) and then "Corp" (which fails to match at the start of the company name).
+
+
+### Handling Multi-Word Search Terms with Quotes
+
+
+To solve this, use *search groups* by allowing users to wrap parts of their search query in quotes to keep them together as one term.
+
+
+PHP's `str_getcsv` function can be used to parse the search string with spaces as delimiters and quotes as enclosures.
+
+
+Replace the `explode` call with:
+
+
+```php
+$keywords = collect(str_getcsv($terms, ' ', '"'))->filter()->values();
+```
+
+
+Testing this with `"Bill Gates" Microsoft` shows that "Microsoft Corp" is treated as a single search term, improving accuracy.
+
+
+### Current Status
+
+
+We've removed the wildcard prefix and improved multi-word search parsing, which removes the first barrier to index usage.
+
+
+However, the combined query time is still around 275 milliseconds because the company's subquery still prevents indexes from being used.
+
+
+In the next lesson, we'll explore how to solve this remaining issue.
+
+
+
+
+Faster Options Than whereHas
+In our previous lesson, we added indexes to the Companies and Users tables to try and speed up our search query. However, the query was unable to use those indexes.
+
+
+We fixed the first issue by removing the wildcard prefix from our `LIKE` queries, but the second issue—the company subquery—remained.
+
+
+### Trying a Join Instead of `orWhereHas`
+
+
+The first approach to tackle the subquery problem is to replace the `orWhereHas` with a join.
+
+
+At the top of our search scope, we join the Companies table:
+
+
+```php
+$query->join('companies', 'companies.id', '=', 'users.company_id');
+```
+
+
+Then, we update the `WHERE` condition to use a regular `orWhere` on the company name:
+
+
+```php
+$query->orWhere('companies.name', 'like', $searchTerm);
+```
+
+
+Testing this, the query time improves slightly from 275ms to about 231ms.
+
+
+However, running an `EXPLAIN` on the query in TablePlus shows that although the indexes are listed as possible keys, none of them are actually used. So this join approach hasn't significantly helped.
+
+
+### Using a `whereIn` Clause to Remove Table Dependency
+
+
+Both the join and the previous `orWhereHas` approaches directly link the users and companies tables, requiring the company ID to be checked against the user's company ID. This creates a dependency of the companies table on the users table.
+
+
+An alternative is to use a `whereIn` clause, which removes this dependency.
+
+
+Remove the join, and add a `whereIn` clause like this:
+
+
+```php
+$query->orWhereIn('company_id', function ($query) use ($term) {
+    $query->select('id')
+          ->from('companies')
+          ->where('name', 'like', $term);
+});
+```
+
+
+This runs the company subquery independently, letting the database optimize better.
+
+
+Testing this approach, the query time drops significantly to below 100ms.
+
+
+Running an `EXPLAIN` shows that the company subquery now uses the company name index, explaining the improved performance.
+
+
+### Key Takeaways
+
+
+- Removing unnecessary dependencies between tables can greatly improve query performance.
+- Using `whereIn` with a subquery can achieve the same result as `whereHas` or joins but allows the query planner to optimize better.
+- Despite this improvement, the query still does not use the first name and last name indexes on the users table, though they appear as possible keys.
+
+
+In the next lesson, we'll explore how isolating each query can help solve this remaining issue.
+
+
+
+
+When it Makes Sense to Run Additional Queries
+In our last lesson, we saw that using a `WHERE IN` subquery was faster than `WHERE HAS` or a `JOIN` because it allowed the query to use the company name index. However, the query still wasn't using the first name and last name indexes on the users table.
+
+
+In this lesson, we'll explore a somewhat radical approach: intentionally running multiple database queries.
+
+
+By running multiple queries, we can simplify and isolate each query, allowing the database query planner to optimize each one for better performance.
+
+
+### Testing the Company Subquery in Isolation
+
+
+First, let's run the company subquery on its own in TablePlus. It returns company ID 1000 and runs in less than one millisecond. An `EXPLAIN` shows it uses the company name index, confirming its efficiency.
+
+
+### Updating the Main Query to Use Precomputed Company IDs
+
+
+Next, update the main query to remove the company subquery from the first two keywords (which have no company matches) and replace the subquery for the "Microsoft" keyword with the precomputed company ID 1000.
+
+
+Running this combined query now takes just over one millisecond, a huge improvement.
+
+
+Both queries individually run in less than one millisecond, and together they're extremely fast because each query runs in isolation and uses the appropriate indexes.
+
+
+### Implementing in the Application
+
+
+In the application, remove the company subquery and instead run a separate query to get company IDs matching the search term:
+
+
+```php
+$companyIds = Company::where('name', 'like', $searchTerm)->pluck('id');
+```
+
+
+Then use these IDs in the main user query.
+
+
+Testing in the browser shows the combined query time drops to about 3.93 milliseconds.
+
+
+### Trade-offs
+
+
+This approach introduces multiple queries—one company query per search term—but each query runs very quickly.
+
+
+While reducing the number of queries is usually a goal, in cases where the query builder can't use the correct indexes, running multiple optimized queries is a valid and performant solution.
+
+
+### Looking Ahead
+
+
+There is still a way to achieve this within a single query, which we'll explore in the next lesson.
+
+
+
+
+Use Unions to Run Queries Independently
+In the last lesson, we learned that running multiple isolated queries can drastically improve performance, bringing our overall query time from just under 100 milliseconds down to around 3.93 milliseconds.
+
+
+In this lesson, we'll explore how to achieve the same benefits of running multiple queries but within a single database query using SQL unions.
+
+
+### Running Queries in Isolation with Unions
+
+
+Databases allow running multiple queries in isolation within a single query using unions.
+
+
+Let's experiment in TablePlus.
+
+
+First, run a query to find users based on their first or last name:
+
+
+```sql
+SELECT * FROM users
+WHERE first_name LIKE 'search_term'
+   OR last_name LIKE 'search_term';
+```
+
+
+This query runs very fast, about one millisecond, and uses the first name and last name indexes.
+
+
+Next, run a second query to find users based on their company name by joining the companies table:
+
+
+```sql
+SELECT users.* FROM users
+INNER JOIN companies ON companies.id = users.company_id
+WHERE companies.name LIKE 'search_term';
+```
+
+
+This also runs very fast and uses the company name index.
+
+
+### Combining Queries with UNION
+
+
+Now, combine these two queries using a `UNION`:
+
+
+```sql
+SELECT * FROM users
+WHERE first_name LIKE 'search_term'
+   OR last_name LIKE 'search_term'
+UNION
+SELECT users.* FROM users
+INNER JOIN companies ON companies.id = users.company_id
+WHERE companies.name LIKE 'search_term';
+```
+
+
+Note: Each query in a union must return the same number of columns, so ensure both select only user columns (`users.*`).
+
+
+Running this combined query still runs very fast, about one millisecond, and uses all relevant indexes.
+
+
+### Using the Union in a WHERE IN Clause
+
+
+To filter users based on this union, wrap the union query inside a `WHERE IN` clause:
+
+
+```sql
+SELECT * FROM users
+WHERE id IN (
+    SELECT id FROM users
+    WHERE first_name LIKE 'search_term'
+       OR last_name LIKE 'search_term'
+    UNION
+    SELECT users.id FROM users
+    INNER JOIN companies ON companies.id = users.company_id
+    WHERE companies.name LIKE 'search_term'
+);
+```
+
+
+However, running this query shows a performance drop to 450 milliseconds.
+
+
+### Diagnosing the Problem
+
+
+An `EXPLAIN` reveals the query is no longer using indexes and shows dependent subqueries and unions, meaning the union is not running in isolation but is treated as a dependency of the outer query.
+
+
+### Using a Derived Table to Break Dependencies
+
+
+To fix this, wrap the union in a derived table (a subquery with an alias) inside the `WHERE IN` clause:
+
+
+```sql
+SELECT * FROM users
+WHERE id IN (
+    SELECT id FROM (
+        SELECT id FROM users
+        WHERE first_name LIKE 'search_term'
+           OR last_name LIKE 'search_term'
+        UNION
+        SELECT users.id FROM users
+        INNER JOIN companies ON companies.id = users.company_id
+        WHERE companies.name LIKE 'search_term'
+    ) AS derived_table
+);
+```
+
+
+Running an `EXPLAIN` now shows no dependencies, and all indexes are used.
+
+
+The query runs again in about one millisecond.
+
+
+### Handling Multiple Search Terms
+
+
+This approach works for multiple search terms as well. For example, repeating the union for "Bill" and "Microsoft" still returns correct results and runs efficiently.
+
+
+### Implementing in Laravel
+
+
+To implement this in Laravel, update the search scope as follows:
+
+
+```php
+public function scopeSearch($query, $terms)
+{
+    $keywords = collect(str_getcsv($terms, ' ', '"'))->filter();
+
+
+    $query->whereIn('id', function ($query) use ($keywords) {
+        $query->select('id')->from(function ($query) use ($keywords) {
+            $query->select('id')
+                ->from('users')
+                ->where(function ($query) use ($keywords) {
+                    foreach ($keywords as $keyword) {
+                        $query->orWhere('first_name', 'like', $keyword)
+                              ->orWhere('last_name', 'like', $keyword);
+                    }
+                })
+                ->union(function ($query) use ($keywords) {
+                    $query->select('users.id')
+                        ->from('users')
+                        ->join('companies', 'companies.id', '=', 'users.company_id')
+                        ->where(function ($query) use ($keywords) {
+                            foreach ($keywords as $keyword) {
+                                $query->orWhere('companies.name', 'like', $keyword);
+                            }
+                        });
+                });
+        }, 'derived_table');
+    });
+}
+```
+
+
+This breaks the query into isolated parts combined with a union inside a derived table, allowing indexes to be used efficiently.
+
+
+### Results
+
+
+Testing this in the browser shows the query runs in about 3.84 milliseconds with only three database queries, down from six previously.
+
+
+This approach combines the performance benefits of multiple queries with the simplicity of a single query.
+
+
+In the next lesson, we'll explore how to order these user records efficiently.
+
+
+
+
+Fuzzier Searching With Regular Expressions
+The last topic in this mini-series on string matching is how to make our search more *fuzzy*.
+
+
+For example, if we search for "Tim O'Reilly" without the apostrophe, no records are returned. But with the apostrophe, the record shows up. This means users must type the exact name, which isn't ideal. Similarly, searching for "Van Gogh" without a space won't find a match.
+
+
+To address this, I like to normalize both the search terms and the database columns by removing all non-alphanumeric characters using a regular expression.
+
+
+### Normalizing Search Terms and Columns
+
+
+In the search scope, start by normalizing the search term with PHP's `preg_replace` to remove any character that isn't a letter or number:
+
+
+```php
+$normalizedTerm = preg_replace('/[^a-zA-Z0-9]/', '', $searchTerm);
+```
+
+
+Next, normalize the database columns in the query using a raw SQL expression with a regular expression function that removes non-alphanumeric characters from the column values.
+
+
+For example, for the first name column:
+
+
+```php
+$query->whereRaw("REGEXP_REPLACE(first_name, '[^a-zA-Z0-9]', '') LIKE ?", ["%{$normalizedTerm}%"]);
+```
+
+
+Do the same for the last name and company name columns, using `orWhereRaw` for the additional conditions.
+
+
+Bind the normalized search term as a parameter to prevent SQL injection.
+
+
+### Performance Impact
+
+
+Testing this approach, searching for "Tim OReilly" (without the apostrophe) now returns the correct record.
+
+
+However, the combined query time increases to nearly 600 milliseconds.
+
+
+This slowdown happens because using inline operations like regular expressions in queries prevents the database from using indexes.
+
+
+### Using Indexed Virtual Columns
+
+
+To regain performance, create *virtual columns* in the database that store the normalized versions of the columns.
+
+
+In the companies migration, add a virtual column for the normalized name:
+
+
+```php
+$table->string('name_normalized')->virtualAs("REGEXP_REPLACE(name, '[^a-zA-Z0-9]', '')");
+$table->index('name_normalized');
+$table->dropIndex(['name']); // Remove old index on name
+```
+
+
+Similarly, in the users migration, add virtual columns for normalized first and last names, add indexes on them, and remove the old indexes.
+
+
+Run migrations fresh with seeding:
+
+
+```bash
+php artisan migrate:fresh --seed
+```
+
+
+### Updating the Search Scope
+
+
+Now update the search scope to use the virtual columns with regular `where` and `orWhere` clauses:
+
+
+```php
+$query->where('first_name_normalized', 'like', "%{$normalizedTerm}%")
+      ->orWhere('last_name_normalized', 'like', "%{$normalizedTerm}%")
+      ->orWhereHas('company', function ($query) use ($normalizedTerm) {
+          $query->where('name_normalized', 'like', "%{$normalizedTerm}%");
+      });
+```
+
+
+### Results
+
+
+Testing in the browser shows the query time drops back down to under 7 milliseconds, and searches with or without apostrophes work correctly.
+
+
+### Summary
+
+
+Using regular expressions to normalize search terms and columns makes searches more tolerant to typos and formatting differences.
+
+
+By creating indexed virtual columns for the normalized data, you can maintain query performance despite the additional processing.
+
+
+This concludes the mini-series on string matching. I hope you found it helpful. Thank you!
+
+
+
+
+Run Authorization Policies in the Database
+In this lesson, we'll explore how to run authorization policies directly in the database.
+
+
+Imagine a CRM-style app listing customers and the sales reps responsible for them. Ted Bossman is considered an owner and can see all customers, while sales reps can only see their own customers.
+
+
+### Database Setup
+
+
+The users table has a boolean column indicating if a user is an owner. The customers table has a `sales_rep_id` linking customers to users.
+
+
+### Creating a Policy
+
+
+We start by creating a CustomerPolicy with a `view` method:
+
+
+```php
+public function view(User $user, Customer $customer)
+{
+    if ($user->is_owner) {
+        return true;
+    }
+
+
+    return $user->id === $customer->sales_rep_id;
+}
+```
+
+
+This allows owners to see all customers, while sales reps see only their own.
+
+
+### Testing the Policy
+
+
+Manually log in a user (e.g., Sarah Seller) using:
+
+
+```php
+auth()->login(User::where('name', 'Sarah Seller')->first());
+```
+
+
+In the Blade template, use the `can` helper to conditionally display customers:
+
+
+```blade
+@can('view', $customer)
+    <!-- Show customer -->
+@endcan
+```
+
+
+Reloading the page shows only Sarah Seller's customers.
+
+
+### Pagination Issue
+
+
+However, pagination is broken because the query returns all customers, but the view filters them in PHP. This causes incorrect pagination counts and pages.
+
+
+### Attempted Fix: Manual Filtering
+
+
+Switching to `get()` instead of `paginate()` and filtering in PHP works but loses pagination and loads all customers, which is inefficient.
+
+
+### Better Solution: Policy-Style Scope
+
+
+Add a `visibleTo` scope to the Customer model to push authorization logic into the database:
+
+
+```php
+public function scopeVisibleTo($query, User $user)
+{
+    if ($user->is_owner) {
+        return $query;
+    }
+
+
+    return $query->where('sales_rep_id', $user->id);
+}
+```
+
+
+Use this scope in the controller when querying customers.
+
+
+### Results
+
+
+Now, pagination works correctly, showing only the customers the user is authorized to see. The database query only fetches relevant customers.
+
+
+Testing with Ted Bossman (owner) shows all customers, as expected.
+
+
+### Summary
+
+
+- Implementing authorization logic in database queries via scopes ensures efficient data retrieval.
+- This approach maintains correct pagination and avoids loading unnecessary data.
+- Policy-style scopes are especially useful in applications with large datasets where filtering in PHP is impractical.
+
+
+Keep this technique in mind for your applications to optimize authorization and data access.
+
+
+
+
+ Faster Ordering With Compound Indexes
+Using compound indexes can drastically improve the performance of order-by queries.
+
+
+Imagine a users page with 100,000 users, paginated but without any ordering applied. We want to order the results by last name, then first name.
+
+
+### Importance of Ordering with Pagination
+
+
+Pagination without ordering is problematic because databases don't guarantee consistent order without an explicit `ORDER BY`. This can cause records to appear or disappear when navigating pages.
+
+
+The Laravel Debug Bar even warns:  
+> *Limit without order by causes non-deterministic results depending on the query execution plan.*
+
+
+### Adding Order By Clauses
+
+
+In the UsersController, add:
+
+
+```php
+$query->orderBy('last_name')->orderBy('first_name');
+```
+
+
+Refreshing the page shows the query includes two `ORDER BY` clauses, and records are ordered correctly.
+
+
+However, the combined query time jumps from about 6 milliseconds to nearly 95 milliseconds—a significant slowdown.
+
+
+### Adding Indexes on Individual Columns
+
+
+Add indexes to the `first_name` and `last_name` columns in the users migration:
+
+
+```php
+$table->index('first_name');
+$table->index('last_name');
+```
+
+
+Run migrations fresh and seed the database.
+
+
+Testing again shows no improvement; query time remains around 95 milliseconds.
+
+
+### Investigating with EXPLAIN
+
+
+Running `EXPLAIN` on the query reveals:
+
+
+- The indexes on `first_name` and `last_name` are not used.
+- The query uses a *filesort*, meaning MySQL reads all rows and sorts them without using indexes, which is slow.
+
+
+### Testing Index Usage with Single Column Ordering
+
+
+Removing one of the `ORDER BY` clauses:
+
+
+- Ordering only by `last_name` uses the `last_name` index.
+- Ordering only by `first_name` uses the `first_name` index.
+
+
+Both indexes work individually but not together.
+
+
+### Solution: Compound Index
+
+
+A compound (or composite) index includes multiple columns.
+
+
+Update the users migration to remove the individual indexes and add a compound index:
+
+
+```php
+$table->dropIndex(['first_name']);
+$table->dropIndex(['last_name']);
+$table->index(['last_name', 'first_name']);
+```
+
+
+Run migrations fresh and seed again.
+
+
+### Results with Compound Index
+
+
+Refreshing the page now shows query time back down to about 6 milliseconds.
+
+
+### Important Note on Column Order in Compound Indexes
+
+
+The order of columns in a compound index matters.
+
+
+If you want to order by `first_name` first, then `last_name`, you must create the compound index with columns in that order:
+
+
+```php
+$table->index(['first_name', 'last_name']);
+```
+
+
+Changing the order of columns in the `ORDER BY` clause without matching the compound index order will cause the index not to be used, leading to slower queries.
+
+
+---
+
+
+Using compound indexes aligned with your `ORDER BY` clauses is essential for efficient sorting and pagination on large datasets.
+
+
+
+
+Options for Ordering by a HasOne Relationship
+In this lesson, we'll explore how to order records by the value of a HasOne relationship column.
+
+
+Consider a page listing all users with their name, email address, and company name. Currently, the users are ordered by their name.
+
+
+What if we want to order them by their company name instead? There are two approaches: using a join or using a subquery.
+
+
+### Join Approach
+
+
+In the UsersController, remove the existing order by on the name.
+
+
+Add a join to the companies table where the company's user ID equals the user's ID:
+
+
+```php
+$query->join('companies', 'companies.user_id', '=', 'users.id')
+      ->select('users.*')
+      ->orderBy('companies.name');
+```
+
+
+Note that we add a `select` statement to explicitly select user columns because Laravel would otherwise select all columns from both tables.
+
+
+Refreshing the page shows the users ordered by company name, and the Laravel Debug Bar reports the query runs in less than one millisecond.
+
+
+### Subquery Approach
+
+
+Instead of a join, use a subquery to get the company name for ordering:
+
+
+```php
+$query->orderBy(
+    Company::select('name')
+        ->whereColumn('companies.user_id', 'users.id')
+        ->orderBy('name')
+        ->limit(1)
+);
+```
+
+
+Refreshing the page shows the ordering works, but the query takes about 215 milliseconds, much slower than the join approach.
+
+
+### Conclusion
+
+
+When ordering by a HasOne relationship, prefer the join approach first for better performance.
+
+
+
+
+Options for Ordering by a BelongsTo Relationship
+In this lesson, we'll explore how to order records by the value of a BelongsTo relationship column.
+
+
+Consider a page listing all users with their name, email address, and company name. Currently, the users are ordered by their name.
+
+
+What if we want to order them by their company name instead? There are two approaches: using a join or using a subquery.
+
+
+### Join Approach
+
+
+In the UsersController, remove the existing order by on the name.
+
+
+Add a join to the companies table where the company's ID equals the user's company ID:
+
+
+```php
+$query->join('companies', 'companies.id', '=', 'users.company_id')
+      ->select('users.*')
+      ->orderBy('companies.name');
+```
+
+
+Note that we add a `select` statement to explicitly select user columns because Laravel would otherwise select all columns from both tables.
+
+
+Refreshing the page shows the users ordered by company name, and the Laravel Debug Bar reports the query runs in less than one millisecond.
+
+
+### Subquery Approach
+
+
+Instead of a join, use a subquery to get the company name for ordering:
+
+
+```php
+$query->orderBy(
+    Company::select('name')
+        ->whereColumn('companies.id', 'users.company_id')
+        ->orderBy('name')
+        ->limit(1)
+);
+```
+
+
+Refreshing the page shows the ordering works, but the query takes about 77 milliseconds, slower than the join approach.
+
+
+### Conclusion
+
+
+When ordering by a BelongsTo relationship, prefer the join approach first for better performance.
+
+
+
+
+Options for Ordering by a HasMany Relationship
+In this lesson, we'll explore how to order records by the value of a HasMany relationship column.
+
+
+Consider a page listing all users with their name, email address, and the date and IP address of their last login. Since logins are a HasMany relationship on the User model, we're using a dynamic relationship to get the last login record.
+
+
+### Join Approach
+
+
+In the UsersController, remove the existing order by on the user's name.
+
+
+Add a join to the logins table where the login's user ID equals the user's ID:
+
+
+```php
+$query->join('logins', 'logins.user_id', '=', 'users.id')
+      ->select('users.*')
+      ->orderByDesc('logins.created_at');
+```
+
+
+We add a `select` statement to only get columns from the users table because Laravel would otherwise select all columns from both tables.
+
+
+Refreshing the page shows users ordered by their last login date.
+
+
+However, there's a problem: duplicate records appear for each user because each user has many login records (e.g., 500 logins per user). This results in 30,000 user records instead of 60.
+
+
+To fix this, add a `groupBy` on the users' ID:
+
+
+```php
+$query->groupBy('users.id');
+```
+
+
+But this causes an error:
+
+
+> Expression number one of order by clause is not in group by clause and contains non-aggregated column logins.created_at, which is not functionally dependent on columns in group by clause.
+
+
+This happens because MySQL doesn't know which `created_at` value to use for ordering when multiple exist per user.
+
+
+### Fixing the Group By Error
+
+
+Use a raw order by with an aggregate function to specify which `created_at` value to order by:
+
+
+```php
+$query->orderByRaw('MAX(logins.created_at) DESC');
+```
+
+
+Refreshing the page now works correctly, and the query runs in about 42 milliseconds.
+
+
+### Subquery Approach
+
+
+Instead of a join, use a subquery to get the last login date:
+
+
+```php
+$query->orderByDesc(
+    Login::select('created_at')
+        ->whereColumn('logins.user_id', 'users.id')
+        ->orderByDesc('created_at')
+        ->limit(1)
+);
+```
+
+
+Refreshing the page shows the ordering works, and the query runs slightly faster at about 25 milliseconds.
+
+
+This approach avoids issues with duplicate rows and extra columns from the join, and it's easy to encapsulate in a model scope.
+
+
+### Creating a Scope for Ordering by Last Login
+
+
+In the User model, create a scope:
+
+
+```php
+public function scopeOrderByLastLogin($query)
+{
+    $query->orderByDesc(
+        Login::select('created_at')
+            ->whereColumn('logins.user_id', 'users.id')
+            ->orderByDesc('created_at')
+            ->limit(1)
+    );
+}
+```
+
+
+In the controller, replace the order by code with:
+
+
+```php
+$query->orderByLastLogin();
+```
+
+
+Refreshing the page confirms the ordering still works as expected.
+
+
+---
+
+
+This demonstrates how to order records by a HasMany relationship column using either a join with grouping and aggregation or a subquery, with the subquery approach often being simpler and more performant.
+
+
+
+
+Options for Ordering by a BelongsToMany Relationship
+In this lesson, we'll explore how to order records by the value of a HasMany relationship column.
+
+
+Consider a page listing all users with their name, email address, and the date and IP address of their last login. Since logins are a HasMany relationship on the User model, we're using a dynamic relationship to get the last login record. (If you haven't seen it yet, check out the lesson on creating dynamic relationships using subqueries.)
+
+
+Currently, the page orders users by their name, but what if we want to order them by their last login date?
+
+
+### Join Approach
+
+
+In the UsersController, remove the existing order by on the name.
+
+
+Add a join to the logins table where the login's user ID equals the user's ID:
+
+
+```php
+$query->join('logins', 'logins.user_id', '=', 'users.id')
+      ->select('users.*')
+      ->groupBy('users.id')
+      ->orderByRaw('MAX(logins.created_at) DESC');
+```
+
+
+We add a `groupBy` on the user ID to avoid duplicate user records caused by multiple logins.
+
+
+The `orderByRaw` with `MAX` tells MySQL to order by the latest login date per user.
+
+
+Refreshing the page shows users ordered by their last login date, but without duplicates.
+
+
+The query runs in about 42 milliseconds.
+
+
+### Subquery Approach
+
+
+Alternatively, use a subquery in the `orderBy` clause:
+
+
+```php
+$query->orderByDesc(
+    Login::select('created_at')
+        ->whereColumn('logins.user_id', 'users.id')
+        ->orderByDesc('created_at')
+        ->limit(1)
+);
+```
+
+
+Refreshing the page shows the same ordering, with a slightly faster query time (~25 milliseconds).
+
+
+This approach avoids dealing with duplicate rows and extra columns from the join.
+
+
+### Encapsulating in a Scope
+
+
+Create a scope in the User model:
+
+
+```php
+public function scopeOrderByLastLogin($query)
+{
+    $query->orderByDesc(
+        Login::select('created_at')
+            ->whereColumn('logins.user_id', 'users.id')
+            ->orderByDesc('created_at')
+            ->limit(1)
+    );
+}
+```
+
+
+Then in the controller, replace the order by code with:
+
+
+```php
+$query->orderByLastLogin();
+```
+
+
+Refreshing confirms the ordering still works.
+
+
+### Ordering by a BelongsToMany Relationship Column
+
+
+Now, consider ordering books by the last checkout information, including the borrowed date and the user who last checked out the book.
+
+
+The database includes `users`, `books`, and `checkouts` tables, where `checkouts` is a pivot table between users and books, including a `borrowed_date` column.
+
+
+The User model has a `belongsToMany` relationship with books using the checkout pivot model, which includes the `borrowed_date`. The Book model has the inverse relationship.
+
+
+The Checkout pivot model casts `borrowed_date` and has a `belongsTo` relationship to the user, which helps with dynamic relationships to get the last checkout.
+
+
+### Ordering by Last Borrowed Date
+
+
+In the BooksController, remove the existing order by on the book name.
+
+
+Use a join to the checkouts table where the checkout's book ID equals the book's ID:
+
+
+```php
+$query->select('books.*')
+      ->join('checkouts', 'checkouts.book_id', '=', 'books.id')
+      ->groupBy('books.id')
+      ->orderByRaw('MAX(checkouts.borrowed_date) DESC');
+```
+
+
+Refreshing shows books ordered by last borrowed date.
+
+
+### Subquery Approach for Last Borrowed Date
+
+
+Alternatively, use a subquery in the order by:
+
+
+```php
+$query->orderByDesc(
+    Checkout::select('borrowed_date')
+        ->whereColumn('checkouts.book_id', 'books.id')
+        ->orderByDesc('borrowed_date')
+        ->limit(1)
+);
+```
+
+
+Refreshing shows the same ordering.
+
+
+### Ordering by the Name of the User Who Last Checked Out the Book
+
+
+To order by the name of the user who last checked out the book, use a subquery with a join:
+
+
+```php
+$query->orderBy(
+    User::select('name')
+        ->join('checkouts', 'checkouts.user_id', '=', 'users.id')
+        ->whereColumn('checkouts.book_id', 'books.id')
+        ->orderByDesc('checkouts.borrowed_date')
+        ->limit(1)
+);
+```
+
+
+Refreshing shows books ordered by the last borrower's name.
+
+
+### Performance Considerations and Caching
+
+
+While this technique is useful, it may not be fast with large datasets.
+
+
+To improve performance, consider denormalization and caching.
+
+
+For example, add a `last_checkout_id` foreign key to the books table and update it whenever a book is checked out. This allows quick access to the last checkout without complex queries.
+
+
+
+
+Ordering With NULLs Always Last
+Sometimes you want to order your results with null values always appearing last. 
+
+
+### Example 1: Ordering Books by Borrowed Status
+
+
+Imagine a books page listing all books in a library. By default, they're sorted by book name, but you want to see books currently checked out first. The `books` table has a `user_id` foreign key indicating who has the book checked out.
+
+
+You might try ordering by descending `user_id`:
+
+
+```php
+$query->orderByDesc('user_id')->orderBy('name');
+```
+
+
+This shows borrowed books first, but the book name ordering among borrowed books is broken because `user_id` differs for each user.
+
+
+### Ordering by Null or Not Null
+
+
+Instead, you can order by whether `user_id` is null or not, using a raw order by expression:
+
+
+```php
+$query->orderByRaw('user_id IS NULL')->orderBy('name');
+```
+
+
+This expression returns `true` or `false` depending on whether `user_id` is null, sorting nulls last.
+
+
+Refreshing the page shows borrowed books first, and books are properly ordered by name.
+
+
+### Example 2: Ordering Users by Town with Nulls Last
+
+
+On a users page, you might want to order users by their town, toggling ascending or descending order.
+
+
+A simple order by town shows null values first, which is undesirable.
+
+
+Add a raw order by to check if town is null before ordering by town:
+
+
+```php
+$query->orderByRaw('town IS NULL')->orderBy('town', $direction);
+```
+
+
+This ensures null values always appear last regardless of sort direction.
+
+
+### Bonus: Postgres Support for Nulls Last
+
+
+PostgreSQL supports ordering with nulls last natively:
+
+
+```sql
+ORDER BY town ASC NULLS LAST
+```
+
+
+In Laravel, you can write:
+
+
+```php
+$query->orderByRaw("town {$direction} NULLS LAST");
+```
+
+
+### Protecting Against SQL Injection
+
+
+Be cautious when inlining variables like `$direction` in raw queries, as this can lead to SQL injection.
+
+
+You cannot bind SQL keywords like `ASC` or `DESC`, so instead validate the direction:
+
+
+```php
+$direction = strtolower($direction) === 'asc' ? 'ASC' : 'DESC';
+```
+
+
+### Creating a Query Builder Macro
+
+
+To simplify, create a macro in your `AppServiceProvider`:
+
+
+```php
+use Illuminate\Database\Query\Builder;
+
+
+Builder::macro('orderByNullsLast', function ($column, $direction = 'asc') {
+    $direction = strtolower($direction) === 'asc' ? 'ASC' : 'DESC';
+    $column = $this->grammar->wrap($column);
+
+
+    return $this->orderByRaw("{$column} {$direction} NULLS LAST");
+});
+```
+
+
+Now you can use:
+
+
+```php
+$query->orderByNullsLast('town', $direction);
+```
+
+
+This macro wraps the column name safely and ensures the direction is valid, preventing SQL injection.
+
+
+---
+
+
+Using `IS NULL` expressions or native database support for ordering nulls last improves the user experience by keeping null values at the end of sorted lists. Creating a macro helps keep your code clean and reusable.
+
+
+
+
+Ordering By Custom Algorithms
+In this lesson, we'll learn how to order records using custom algorithms.
+
+
+Consider a page listing feature requests with columns for the feature title, status, and activity. The activity column includes both vote and comment counts.
+
+
+In the FeaturesController, we're loading all features, getting vote and comment counts, ordering by latest, and paginating.
+
+
+### Adding Column Sorting
+
+
+The feature Blade view has heading links set up to sort columns ascending by default and toggle descending on a second click. The links pass the sort column and direction in the query string.
+
+
+In the controller, add a `when` call to check if a sort parameter is set, then use a switch statement to run the appropriate order by query.
+
+
+### Sorting by Title
+
+
+For the title column, simply order by the title with the requested direction.
+
+
+### Sorting by Status with a Custom Algorithm
+
+
+For the status column, instead of ordering alphabetically, create an `orderByStatus` scope in the Feature model:
+
+
+```php
+public function scopeOrderByStatus($query, $direction)
+{
+    $query->orderByRaw("
+        CASE status
+            WHEN 'requested' THEN 1
+            WHEN 'approved' THEN 2
+            WHEN 'completed' THEN 3
+        END {$direction}
+    ");
+}
+```
+
+
+This orders features in the logical progression: requested, approved, completed.
+
+
+Testing shows requested features first, then approved, then completed, with descending order working as expected.
+
+
+#### Indexing the Custom Algorithm
+
+
+To optimize, add a raw index in the features migration using the same case statement, which helps performance on large datasets.
+
+
+### Sorting by Activity (Votes and Comments)
+
+
+The activity column combines vote and comment counts, but comments should weigh more.
+
+
+Create an `orderByActivity` scope:
+
+
+```php
+public function scopeOrderByActivity($query, $direction)
+{
+    $query->orderByRaw('votes_count + comments_count * 2 ' . $direction);
+}
+```
+
+
+This calculates activity as votes plus twice the comments.
+
+
+Testing shows sorting works, but ascending order shows lowest activity first, which is usually undesirable.
+
+
+Add a negative sign to invert the order:
+
+
+```php
+$query->orderByRaw('- (votes_count + comments_count * 2) ' . $direction);
+```
+
+
+Now sorting shows highest activity first.
+
+
+Display the calculated activity in the view to verify correctness.
+
+
+### Performance Considerations
+
+
+You cannot index this custom ranking because it depends on subqueries for counts.
+
+
+If performance becomes an issue, consider denormalization by precomputing and caching the activity ranking as a column in the features table, updating it whenever votes or comments change.
+
+
+---
+
+
+This approach allows flexible, meaningful sorting beyond simple column ordering, enhancing user experience on complex datasets.
+
+
+
+
+Filtering and Sorting Anniversary Dates
+In this lesson, we'll learn how to sort and filter data by anniversary dates.
+
+
+Consider a users page showing their name, email address, and birthday. We want to order users by their birthday, but since the birthday includes the year, we can't order by it directly. Instead, we order by the birth month and day using MySQL's `DATE_FORMAT` function.
+
+
+### Ordering by Birthday
+
+
+In the UsersController, add a new `orderByBirthday` scope before the existing order by name.
+
+
+In the User model, define the scope:
+
+
+```php
+public function scopeOrderByBirthday($query)
+{
+    $query->orderByRaw("DATE_FORMAT(birthday, '%m-%d')")
+          ->orderBy('name');
+}
+```
+
+
+Refreshing the page shows users ordered by birthday month and day, then by name.
+
+
+The query runs in about 27 milliseconds.
+
+
+### Optimizing with a Compound Index
+
+
+To improve performance, add a compound index on the expression and the name column.
+
+
+In the users migration, add a raw index:
+
+
+```php
+$table->rawIndex("DATE_FORMAT(birthday, '%m-%d'), name", 'users_birthday_name_index');
+```
+
+
+Remove any existing indexes on the birthday or name columns if not needed.
+
+
+Run migrations fresh and seed the database.
+
+
+Refreshing the page now shows query time reduced to about 5 milliseconds.
+
+
+### Filtering Users with Birthdays This Week
+
+
+Next, filter users to only those with birthdays this week.
+
+
+In the UsersController, add a `whereBirthdayThisWeek` scope.
+
+
+In the User model:
+
+
+```php
+public function scopeWhereBirthdayThisWeek($query)
+{
+    $start = now()->startOfWeek()->format('m-d');
+    $end = now()->endOfWeek()->format('m-d');
+
+
+    $query->whereRaw("DATE_FORMAT(birthday, '%m-%d') BETWEEN ? AND ?", [$start, $end]);
+}
+```
+
+
+Refreshing shows only users with birthdays between the start and end of the week.
+
+
+### Handling Year Boundary Issue
+
+
+If the week spans the end of the year (e.g., Dec 30 to Jan 5), the `BETWEEN` clause fails because the start is greater than the end.
+
+
+To fix this, use a `WHERE IN` clause instead.
+
+
+Generate an array of dates for the week:
+
+
+```php
+$dates = collect(range(0, 6))
+    ->map(fn($day) => now()->startOfWeek()->addDays($day)->format('m-d'))
+    ->toArray();
+```
+
+
+Then filter with:
+
+
+```php
+$query->whereRaw("DATE_FORMAT(birthday, '%m-%d') IN (?)", [$dates]);
+```
+
+
+This correctly handles weeks spanning year-end.
+
+
+### Index Reuse
+
+
+Using the same `DATE_FORMAT` expression in both the `WHERE` and `ORDER BY` clauses allows MySQL to reuse the compound index efficiently.
+
+
+Note that this works because the birthday expression is the first column in the compound index.
+
+
+---
+
+
+This approach enables efficient sorting and filtering by anniversary dates, even across year boundaries, while leveraging database indexes for performance.
+
+
+
+
+Make N+1 Issues Impossible
+In this lesson, we'll explore a technique to make *n+1* query issues impossible.
+
+
+Imagine a page listing customers along with their sales representatives. The sales reps are set up as a `belongsTo` user relationship on the Customer model.
+
+
+In the CustomerController, we're selecting all customers, ordering by name, and paginating. However, the Laravel Debug Bar reveals an *n+1* issue: for every customer, the sales rep user record is lazy loaded.
+
+
+To fix this, we eager load the sales rep relationship in the query, reducing the number of queries to three: one for the pagination count, one for the customers, and one for the sales reps.
+
+
+While lazy loading can be convenient, *n+1* issues are common because developers sometimes forget to eager load relationships, leading to performance problems.
+
+
+### Making *n+1* Issues Impossible
+
+
+To prevent *n+1* issues, create a base model that all your Eloquent models extend:
+
+
+```php
+namespace App;
+
+
+use Illuminate\Database\Eloquent\Model as Eloquent;
+
+
+class Model extends Eloquent
+{
+    public function getRelationshipFromMethod($name)
+    {
+        $class = static::class;
+
+
+        throw new \Exception("Lazy loading relationships is not allowed on model {$class} for relationship {$name}.");
+    }
+}
+```
+
+
+This method overrides the `getRelationshipFromMethod` method from Laravel's `HasAttributes` trait, which is called right before a relationship is lazy loaded.
+
+
+By throwing an exception here, any attempt to lazy load a relationship will fail immediately.
+
+
+Update your Customer model to extend this base model instead of Eloquent directly.
+
+
+### Testing the Behavior
+
+
+With eager loading enabled, the page works normally.
+
+
+If you comment out the eager load in the controller and refresh, you'll get an exception:
+
+
+> Lazy loading relationships is not allowed on model App\Customer for relationship salesRep.
+
+
+This forces you to always eager load relationships properly, preventing *n+1* issues.
+
+
+### Notes
+
+
+This technique is a bit of a *hack* and hasn't been used in production by the author but is an interesting concept to consider, especially for new projects where strict control over query efficiency is desired.
+
+
+
+
+Ordering Data For Humans using Natural Sort
+In this lesson, we'll explore how to order data for humans using natural sorting.
+
+
+Imagine a page listing various phones and tablets, currently ordered by their name. On page 3, for example, the iPhone 11 appears before the iPhone 3, which seems incorrect from a human perspective.
+
+
+Natural sorting treats multi-digit numbers as single characters rather than comparing digits individually. So, while regular alphabetical sorting lists "iPhone 11" before "iPhone 3" because '1' comes before '3', natural sorting correctly places "iPhone 3" before "iPhone 11".
+
+
+PHP has built-in support for natural sorting using the `sort` function with the `SORT_NATURAL` flag:
+
+
+```php
+$devices = ['iPhone 11', 'iPhone 3'];
+sort($devices, SORT_NATURAL);
+```
+
+
+This sorts the array as humans expect.
+
+
+### Natural Sorting in the Database
+
+
+Unfortunately, databases do not provide built-in support for natural sorting, making it challenging to implement directly in SQL.
+
+
+Doing natural sorting in PHP is possible but inefficient for large datasets because it requires fetching all records before sorting.
+
+
+### User-Defined Database Function for Natural Sorting
+
+
+A common solution is to create a user-defined function in the database that implements natural sorting logic.
+
+
+For example, you can create a custom `naturalSort` function in MySQL using a migration with raw SQL:
+
+
+```php
+public function up()
+{
+    DB::unprepared('
+        CREATE FUNCTION naturalSort(str1 VARCHAR(255), str2 VARCHAR(255))
+        RETURNS INT
+        DETERMINISTIC
+        BEGIN
+            -- Function implementation here (complex logic)
+        END
+    ');
+}
+
+
+public function down()
+{
+    DB::unprepared('DROP FUNCTION IF EXISTS naturalSort');
+}
+```
+
+
+This example uses a slightly modified version of Drupal's natural sort function.
+
+
+Run the migration with:
+
+
+```bash
+php artisan migrate
+```
+
+
+### Using the Custom Function in Queries
+
+
+In your DevicesController, replace the existing order by with a raw order by calling the new function:
+
+
+```php
+$query->orderByRaw('naturalSort(name)');
+```
+
+
+Refreshing the page now shows devices sorted naturally, with "iPhone 3" appearing before "iPhone 11".
+
+
+### Performance Considerations
+
+
+For large datasets, consider creating an expression index on the natural sort function to improve performance.
+
+
+Note that MySQL currently does not support expression indexes with user-defined functions, but PostgreSQL does.
+
+
+---
+
+
+Natural sorting improves user experience by ordering data in a way that aligns with human expectations, and user-defined functions provide a way to implement this in the database layer.
+
+
+
+
+Full Text Searching With Rankings
+In this lesson, we'll learn how to perform full-text searching with rankings.
+
+
+Consider a page listing all posts in an app seeded with 500 posts. Most posts contain lorem ipsum placeholder content, except for three posts that include information about foxes: one with Wikipedia info, one with the famous "quick brown fox" sentence, and one with a quote from the Disney movie *The Fox and the Hound*.
+
+
+### Setting Up Full-Text Search Index
+
+
+First, update the posts table migration to create a full-text index on the title and body columns. Since Laravel migrations don't natively support full-text indexes, run a raw database statement:
+
+
+```sql
+CREATE FULLTEXT INDEX posts_full_text_index ON posts (title, body) WITH PARSER ngram;
+```
+
+
+The `ngram` parser (available since MySQL 5.7.6) improves search results compared to the default parser.
+
+
+Run migrations and seed the database fresh.
+
+
+### Writing a Full-Text Search Query
+
+
+In TablePlus, write a query to select posts where a full-text match exists in the title and body against the term "Fox" in Boolean mode:
+
+
+```sql
+SELECT id, title
+FROM posts
+WHERE MATCH(title, body) AGAINST ('Fox' IN BOOLEAN MODE);
+```
+
+
+This returns the three fox-related posts.
+
+
+### Adding Ranking Scores
+
+
+Modify the query to include the full-text match score:
+
+
+```sql
+SELECT id, title, MATCH(title, body) AGAINST ('Fox' IN BOOLEAN MODE) AS score
+FROM posts
+WHERE MATCH(title, body) AGAINST ('Fox' IN BOOLEAN MODE);
+```
+
+
+MySQL automatically orders results by score descending if no other order is specified.
+
+
+Testing with the search term "Quick Brown Fox" shows the post with that sentence ranked first.
+
+
+### Implementing in Laravel
+
+
+In the PostsController, comment out the existing order by `published_at`.
+
+
+Add a `when` condition to check if a search term exists, then run a raw where clause for the full-text match:
+
+
+```php
+$query->when(request('search'), function ($query, $search) {
+    $query->whereRaw(
+        "MATCH(title, body) AGAINST(? IN BOOLEAN MODE)",
+        [$search]
+    );
+});
+```
+
+
+Add the score to the select:
+
+
+```php
+$query->selectRaw("posts.*, MATCH(title, body) AGAINST(? IN BOOLEAN MODE) AS score", [$search]);
+```
+
+
+In the Blade view, display the score if it exists.
+
+
+### Handling Ordering Conflicts
+
+
+MySQL orders by score descending by default during full-text search. If you add an order by `published_at`, it overrides this, causing incorrect ordering.
+
+
+To fix this, use the `when` method's third argument to specify a default order when no search is present:
+
+
+```php
+$query->when(request('search'), function ($query, $search) {
+    $query->whereRaw("MATCH(title, body) AGAINST(? IN BOOLEAN MODE)", [$search]);
+}, function ($query) {
+    $query->orderBy('published_at', 'desc');
+});
+```
+
+
+This ensures full-text search results are ordered by relevance, and when no search is active, results are ordered by publication date.
+
+
+---
+
+
+Full-text searching with ranking is straightforward to implement in Laravel and provides powerful search capabilities for document-like data.
+
+
+
+
+Get the Distance Between Geographic Points
+In this lesson, we'll learn how to use geospatial functions to calculate the distance between two geographic points.
+
+
+Consider a stores demo app listing all franchise locations, seeded with nearly 4,500 stores. Each store record includes an address along with longitude and latitude coordinates.
+
+
+We want to update the page to display a "distance away" value in kilometers for each store relative to the current user.
+
+
+### Updating the View
+
+
+Start by updating the stores Blade view to add a new column for distance, duplicating the city column heading and updating the content accordingly.
+
+
+Refreshing the page shows the new column, but no values yet.
+
+
+### Adding Distance Calculation Scope
+
+
+In the StoresController, add a `selectDistanceTo` scope call to the query, passing in some hardcoded coordinates (in a real app, you'd use the current user's location).
+
+
+In the Store model, create the scope:
+
+
+```php
+public function scopeSelectDistanceTo($query, $longitude, $latitude)
+{
+    if (empty($query->getQuery()->columns)) {
+        $query->select('*');
+    }
+
+
+    $query->selectRaw(
+        "ST_Distance(
+            ST_SRID(POINT(longitude, latitude), 4326),
+            ST_SRID(POINT(?, ?), 4326)
+        ) AS distance",
+        [$longitude, $latitude]
+    );
+}
+```
+
+
+This uses MySQL's `ST_Distance` spatial function to calculate the distance between the store's coordinates and the given point. The `ST_SRID` function sets the spatial reference ID to 4326, which represents the world coordinate system.
+
+
+### Displaying Distance in Kilometers
+
+
+The distance returned is in meters. In the Blade view, convert it to kilometers and format it:
+
+
+```php
+{{ number_format($store->distance / 1000, 2) }} km
+```
+
+
+Refreshing the page now shows the distance values in a readable format.
+
+
+---
+
+
+In the next lesson, we'll limit the results to only stores within a 10-kilometer radius.
+
+
+
+
+Filter by Geographic Distance
+In the last lesson, we learned how to use geospatial functions to calculate the distance between two geographic points.
+
+
+In this lesson, we'll update the page to limit store results to only those within a 10-kilometer radius.
+
+
+### Adding a Scope to Filter by Distance
+
+
+In the StoresController, add a new `withinDistanceTo` scope call to the query, passing the current user's coordinates and the distance limit (10,000 meters = 10 kilometers).
+
+
+In the Store model, define the scope:
+
+
+```php
+public function scopeWithinDistanceTo($query, $longitude, $latitude, $distance)
+{
+    if (empty($query->getQuery()->columns)) {
+        $query->select('*');
+    }
+
+
+    $query->whereRaw(
+        "ST_Distance(
+            ST_SRID(POINT(longitude, latitude), 4326),
+            ST_SRID(POINT(?, ?), 4326)
+        ) <= ?",
+        [$longitude, $latitude, $distance]
+    );
+}
+```
+
+
+This filters stores to those within the specified distance.
+
+
+Refreshing the page shows only seven locations within 10 kilometers, with distances making sense.
+
+
+The query runs in about 170 milliseconds, which is reasonable given the calculation over 4,500 stores.
+
+
+### Optimizing with a Geometry Column
+
+
+Currently, longitude and latitude are stored in separate columns, requiring conversion to geometry objects on every query, which is costly.
+
+
+Instead, precompute the geometry object by adding a `location` column of type `point` with SRID 4326 in the stores migration:
+
+
+```php
+$table->point('location', 4326);
+```
+
+
+Remove the separate longitude and latitude columns.
+
+
+Update the database seeder to set the `location` column using a raw expression:
+
+
+```php
+DB::raw("ST_SRID(POINT(longitude, latitude), 4326)")
+```
+
+
+Use binded parameters for user-provided data to avoid SQL injection.
+
+
+Run migrations fresh and seed.
+
+
+### Updating the Scope to Use the Geometry Column
+
+
+Modify the scope to use the `location` column directly:
+
+
+```php
+public function scopeWithinDistanceTo($query, $longitude, $latitude, $distance)
+{
+    if (empty($query->getQuery()->columns)) {
+        $query->select('*');
+    }
+
+
+    $query->whereRaw(
+        "ST_Distance(
+            location,
+            ST_SRID(POINT(?, ?), 4326)
+        ) <= ?",
+        [$longitude, $latitude, $distance]
+    );
+}
+```
+
+
+Refreshing the page now shows the same results but with a query time improved by almost 100 milliseconds.
+
+
+---
+
+
+In the next lesson, we'll update the page to order locations by distance to show the closest stores first.
+
+
+
+
+Order by Geographic Distance
+In the last lesson, we learned how to limit store results to only those within a 10-kilometer distance and updated our schema to use a point geometry column instead of separate longitude and latitude columns.
+
+
+In this lesson, we'll update the query to order locations by distance, so the closest stores appear first.
+
+
+### Adding Order By Distance Scope
+
+
+In the StoresController, add a new `orderByDistanceTo` scope call to the query, passing the current user's location.
+
+
+In the Store model, define the scope:
+
+
+```php
+public function scopeOrderByDistanceTo($query, $longitude, $latitude, $direction = 'asc')
+{
+    $direction = strtolower($direction) === 'asc' ? 'ASC' : 'DESC';
+
+
+    $query->orderByRaw(
+        "ST_Distance(
+            location,
+            ST_SRID(POINT(?, ?), 4326)
+        ) {$direction}",
+        [$longitude, $latitude]
+    );
+}
+```
+
+
+Since SQL keywords like `ASC` or `DESC` cannot be bound as parameters, we validate the direction value to prevent SQL injection.
+
+
+Refreshing the page shows the stores ordered by proximity, with the closest stores listed first.
+
+
+Thank you.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Filter by Geospatial Area
+In this lesson, we'll learn how to filter results by geospatial areas.
+
+
+Consider a demo app displaying a map of Canada with all customers represented as small white dots and five custom-defined sales regions shown as large colored shapes. The map is created using Mapbox, which requires registering for a free API token at Mapbox.com and setting it as an environment variable.
+
+
+### Database Setup
+
+
+The customers table stores each customer's location as a `point` data type representing longitude and latitude. The regions table stores geometric shapes using the `geometry` column type. Both MySQL and PostgreSQL support these spatial data types, and Laravel migrations have built-in support for them.
+
+
+### Defining Sales Regions
+
+
+Sales regions are defined as multi-polygon shapes—a series of longitude and latitude points outlining areas on the map. These shapes can be sourced from publicly available shapefiles or created manually using GIS tools like QGIS. In this example, the regions were drawn manually in QGIS and exported for seeding.
+
+
+### Filtering Customers Within a Region
+
+
+To filter customers within a specific sales region, add a scope to the Customer model:
+
+
+```php
+public function scopeInRegion($query, Region $region)
+{
+    return $query->whereRaw('ST_Contains(?, location)', [$region->geometry]);
+}
+```
+
+
+This uses the spatial function `ST_Contains` to check if the customer's location point lies within the region's geometry.
+
+
+In the CustomersController, apply this scope by passing in the desired region, for example, the "Prairies" region:
+
+
+```php
+$region = Region::where('name', 'Prairies')->first();
+$customers = Customer::inRegion($region)->get();
+```
+
+
+Refreshing the page shows only customers within the selected region.
+
+
+The Laravel Debug Bar reveals the generated query uses `ST_Contains` with the region's geometry and the customer's location.
+
+
+### Finding a Region for a Given Customer
+
+
+To find which region a customer belongs to, add a scope to the Region model:
+
+
+```php
+public function scopeHasCustomer($query, Customer $customer)
+{
+    return $query->whereRaw('ST_Contains(geometry, ?)', [$customer->location]);
+}
+```
+
+
+In the controller, select a random customer and find their region:
+
+
+```php
+$customer = Customer::inRandomOrder()->first();
+$region = Region::hasCustomer($customer)->first();
+```
+
+
+Refreshing the page shows the region containing the selected customer.
+
+
+---
+
+
+Using spatial functions like `ST_Contains` allows efficient querying of geographic data directly in the database, enabling powerful geospatial filtering and lookups in your applications.

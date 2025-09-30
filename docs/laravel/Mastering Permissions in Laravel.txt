@@ -1,0 +1,2200 @@
+﻿The Admin Column
+User authentication and authorization are vital parts of any application because they allow us to control what users have access to the application and what those users can do. However, there is often confusion between authentication and authorization since both begin with "auth," but they are completely different concepts.
+
+
+Authentication is the process where the application takes user credentials and verifies that they are correct. That's it. The application needs to ensure that a user is authenticated, and this is the easiest part. In fact, Laravel provides authentication out of the box with any of its starter kits.
+
+
+Authorization, on the other hand, controls what a user can and cannot do. It can be very simple or quite complex to implement.
+
+
+In this series, we will explore different strategies and features that Laravel provides for user authorization, starting with the easiest approach.
+
+
+## Adding an Admin Column to the Users Table
+
+
+We have a simple application with articles and users who can create articles. Currently, any authenticated user can view, edit, delete, and create articles, as well as manage users (except changing passwords). This is not ideal because only certain users should have administrative powers.
+
+
+The easiest way to handle this is to add a Boolean `isAdmin` column to the users table. Open the user table migration and add the following column after the password field:
+
+
+```php
+$table->boolean('isAdmin')->default(false);
+```
+
+
+Setting the default to `false` ensures that new users are not accidentally granted admin privileges.
+
+
+## Updating the User Model and Factory
+
+
+Next, update the User model to include `isAdmin` in the `$fillable` array and add it to the `$casts` array to cast it as a Boolean:
+
+
+```php
+protected $fillable = [
+    // other attributes...
+    'isAdmin',
+];
+
+
+protected $casts = [
+    // other casts...
+    'isAdmin' => 'boolean',
+];
+```
+
+
+Update the user factory to randomly assign admin status to some users:
+
+
+```php
+'isAdmin' => $this->faker->boolean(20), // 20% chance to be admin
+```
+
+
+In the database seeder, ensure that your test user is set as an admin:
+
+
+```php
+User::factory()->create([
+    'email' => 'test@example.com',
+    'isAdmin' => true,
+]);
+```
+
+
+## Running Migrations and Seeding
+
+
+Wipe the database, run the migrations, and seed the database with the new data:
+
+
+```bash
+php artisan migrate:fresh
+php artisan db:seed
+```
+
+
+Now, you can control which users are admins.
+
+
+## Displaying Admin Status in the Users Table
+
+
+Open the users index view (`resources/views/users/index.blade.php`) and add a new column after the email address to display the admin status:
+
+
+```blade
+<th>Admin</th>
+<td>{{ $user->isAdmin ? 'Yes' : 'No' }}</td>
+```
+
+
+When you sign in with your test user and visit the users page, you will see the admin column showing which users are admins.
+
+
+## Restricting Access to the Users Page
+
+
+To prevent non-admin users from seeing the users table, open the navigation view and wrap the users link in a conditional:
+
+
+```blade
+@if(auth()->user()->isAdmin)
+    <a href="{{ route('users.index') }}">Users</a>
+@endif
+```
+
+
+This hides the users link from non-admin users.
+
+
+## Protecting Routes from Unauthorized Access
+
+
+However, hiding the link is not enough because users can still access the `/users` URL directly. To prevent this, open the UserController and add a check in each action method:
+
+
+```php
+use Illuminate\Support\Facades\Auth;
+
+
+public function index()
+{
+    if (!Auth::user()->isAdmin) {
+        abort(401, 'Unauthorized');
+    }
+
+
+    // existing code...
+}
+```
+
+
+Now, if a non-admin user tries to access the users page, they will receive a 401 Unauthorized response.
+
+
+## Improving Authorization with Middleware
+Checking admin status in every controller method is not practical. Instead, it would be better to apply a middleware when defining routes, similar to Laravel's built-in `auth` middleware.
+This approach allows you to protect multiple controllers and resources at once by applying middleware to route groups.
+
+
+We will explore how to implement this middleware-based authorization in the next episode.
+Using Gates
+In the previous episode, we started looking at user authorization by the simplest means possible—adding an `is_admin` column to the users table. This approach is simple, easy to understand, and easy to use. For example, we can use the `is_admin` column inside our navigation view to show or hide links based on whether the user is an admin.
+
+
+While this works well in Blade views, controllers, and services, it quickly becomes unwieldy. For instance, in controllers, you might write code like:
+
+
+```php
+if (! $user->is_admin) {
+    abort(403);
+}
+```
+
+
+for every method that requires admin access. This is not maintainable.
+
+
+## Using Gates for Authorization
+
+
+Instead, Laravel provides a more elegant solution called **gates**. Gates allow you to define abilities and determine if a user can perform those abilities. Gates also integrate with middleware, making authorization checks cleaner.
+
+
+To define a gate, open your `AppServiceProvider` and inside the `register` method, use the `Gate` facade:
+
+
+```php
+use Illuminate\Support\Facades\Gate;
+
+
+Gate::define('admin-access', function ($user) {
+    return $user->is_admin;
+});
+```
+
+
+This gate checks if the user has admin access.
+
+
+Now, anywhere in your application—views, controllers, services, or routes—you can check if a user has this ability.
+
+
+For example, in a Blade view, instead of checking `is_admin` directly, use the `@can` directive:
+
+
+```blade
+@can('admin-access')
+    <a href="/admin">Admin Panel</a>
+@endcan
+```
+
+
+This will display the link only if the user has admin access.
+
+
+## Protecting Routes with Middleware
+
+
+In your controller, you can remove direct `is_admin` checks and instead use gates. However, it's better to protect routes using middleware.
+
+
+In your routes file, apply the gate as middleware:
+
+
+```php
+Route::middleware(['can:admin-access'])->group(function () {
+    Route::resource('users', UserController::class);
+});
+```
+
+
+Now, only users who pass the `admin-access` gate can access these routes.
+
+
+If a non-admin user tries to access these routes, they will receive an unauthorized error.
+
+
+## Defining More Complex Gates
+
+
+You can define additional gates for more granular control. For example, to manage articles, admins can edit or delete any article, while normal users can only manage their own articles.
+
+
+Define a gate like this:
+
+
+```php
+Gate::define('manage-articles', function ($user, Article $article) {
+    return $user->is_admin || $user->id === $article->author_id;
+});
+```
+
+
+In your Blade views, you can check this gate with the article instance:
+
+
+```blade
+@can('manage-articles', $article)
+    <!-- Show edit/delete buttons -->
+@endcan
+```
+
+
+This ensures that only authorized users see the management options.
+
+
+## Authorizing Requests
+
+
+To protect update or delete requests, use the `authorize` method in your form request classes.
+
+
+In your `ArticleUpdateRequest` class:
+
+
+```php
+public function authorize()
+{
+    return Gate::allows('manage-articles', $this->article);
+}
+```
+
+
+This ensures that only authorized users can submit the request.
+
+
+## Summary
+
+
+Using gates allows you to hook into Laravel's built-in authorization system, making it easy to check user abilities throughout your application.
+
+
+- Use the `Gate` facade's `define` method to create gates.
+- Use the `@can` Blade directive to check abilities in views.
+- Protect routes with middleware using the `can` middleware.
+- Authorize form requests using the `authorize` method and gates.
+
+
+This approach leads to cleaner, more maintainable, and more secure authorization logic with just a few lines of code.
+
+
+Implementing Role-based Access System
+Using a single column to control user access can be useful, but really only for very, very small applications. Most of the time, if we need to control user access, it's because we have many different kinds of users.
+
+
+For example, an application might have three kinds of users:
+
+
+- An admin who can do everything: manage users, create articles, and edit articles.
+- An author who can only create articles but cannot publish or edit them.
+- Editors who are responsible for editing and publishing articles.
+
+
+We could implement this by adding more columns to the users table, but that's not a good approach because it doesn't scale well. Larger applications would end up with many columns for individual roles, and roles might change over time, making this approach cumbersome.
+
+
+## Role-Based Access Control
+
+
+Typically, we implement a role-based system. We keep the users table as usual, but then create a separate table that defines roles. This roles table only contains the names of the roles.
+
+
+Then, we create a third table that links users and roles together. This is often called a pivot table, linking table, or connecting table. It allows us to create a many-to-many relationship between users and roles, so a user can have multiple roles assigned.
+
+
+This is a very common approach for defining permissions and controlling access in applications.
+
+
+### Implementing Roles and Pivot Table
+
+
+We will create a `Role` model with a migration that only needs a `name` column.
+
+
+Next, we create a migration for the pivot table, typically named `role_user`. This table will have foreign keys to the `users` and `roles` tables, with constraints and cascading deletes.
+
+
+Each record in this pivot table contains a `user_id` and a `role_id`, representing the assignment of a role to a user. This setup allows assigning multiple roles to a single user and creating new roles dynamically.
+
+
+Since this is test data, it's practical to wipe the database and start fresh before running the migrations.
+
+
+### Adjusting the Users Table and Model
+
+
+We remove the old `is_admin` column from the users table because roles will now handle admin status.
+
+
+In the user model, we remove references to `is_admin` from the `$fillable` array, casts, and the user factory.
+
+
+We add a `roles` method to the user model to define the many-to-many relationship:
+
+
+```php
+public function roles()
+{
+    return $this->belongsToMany(Role::class);
+}
+```
+
+
+We also add a method to check if a user has a given role:
+
+
+```php
+public function hasRole($roleName)
+{
+    return $this->roles->contains('name', $roleName);
+}
+```
+
+
+### Role Model Setup
+
+
+In the `Role` model, add the `$fillable` property for `name`:
+
+
+```php
+protected $fillable = ['name'];
+```
+
+
+Also, define the inverse many-to-many relationship to users:
+
+
+```php
+public function users()
+{
+    return $this->belongsToMany(User::class);
+}
+```
+
+
+### Updating Database Seeders
+
+
+The seeder creates three roles: admin, author, and editor.
+
+
+Then, it creates users and assigns roles accordingly:
+
+
+- Admin user assigned the admin role.
+- Author user assigned the author role.
+- Editor user assigned the editor role.
+- A user assigned both author and editor roles to demonstrate multiple role assignment.
+
+
+The seeder also creates articles for the author and the author-editor user.
+
+
+### Database Structure Overview
+
+
+- `users` table: standard user data.
+- `roles` table: contains role names (admin, author, editor).
+- `role_user` pivot table: links users and roles. For example, user ID 1 has role ID 1 (admin), user ID 2 has role ID 2 (author), user ID 3 has role ID 3 (editor), and the user with multiple roles has two entries.
+
+
+### Updating Authorization Gates
+
+
+Previously, admin access was checked by the `is_admin` column. Now, it uses the `hasRole` method.
+
+
+The gate for admin access should check if the user has any of the roles: admin, editor, or author.
+
+
+```php
+Gate::define('access-admin', function ($user) {
+    return $user->hasRole('admin') || $user->hasRole('editor') || $user->hasRole('author');
+});
+```
+
+
+Note: The gate name was changed from `admin-access` to `access-admin` to better reflect that gates define actions, not roles.
+
+
+### Managing Article Permissions
+
+
+For managing articles, the logic is more complex:
+
+
+- Admins and editors can manage any article.
+- Authors can manage only their own articles.
+
+
+Example gate logic:
+
+
+```php
+Gate::define('manage-articles', function ($user, $article) {
+    return $user->hasRole('admin')
+        || $user->hasRole('editor')
+        || ($user->hasRole('author') && $user->id === $article->author_id);
+});
+```
+
+
+This approach may need refinement, especially regarding whether authors can edit their own articles.
+
+
+### Testing Access
+
+
+- Signing in as admin allows access to the dashboard and articles.
+- The link for managing users is not visible, which is expected.
+- Authors can edit their own articles but not others'.
+
+
+### Next Steps
+
+
+With a role-based system in place, the rest of the application needs to be updated to respect these roles. This involves more than just changing gates; some parts may require different strategies or removing gates altogether.
+
+
+These topics will be explored in the next episode.
+
+
+
+
+Creating Middleware to Guard
+Now that we have a role-based system, it's time to decide how to control user access effectively. While gates are an option, defining gates essentially means defining specific actions a user can perform, like accessing the admin panel or managing articles. Since we already have roles defined, and user access depends on those roles, it makes more sense to use middleware for authorization instead of gates.
+
+
+## Role-Based Middleware
+
+
+We can create middleware that checks if a user has a specific role before allowing access to certain routes. For example, in the users controller, we can restrict access to users with the admin role.
+
+
+Create a middleware called `RoleAccessMiddleware`:
+
+
+```bash
+php artisan make:middleware RoleAccessMiddleware
+```
+
+
+In the middleware's `handle` method:
+
+
+- Check if the user is authenticated; if not, redirect to login.
+- Check if the user has the required role; if not, abort with a 403 unauthorized response.
+- Otherwise, allow the request to proceed.
+
+
+Register this middleware with an alias in `app/Http/Kernel.php`:
+
+
+```php
+protected $routeMiddleware = [
+    // ...
+    'role' => \App\Http\Middleware\RoleAccessMiddleware::class,
+];
+```
+
+
+Use the middleware in routes like so:
+
+
+```php
+Route::middleware(['role:admin'])->group(function () {
+    Route::resource('users', UserController::class);
+});
+```
+
+
+## Updating Navigation Links
+
+
+In the navigation view, replace gate checks with role checks to conditionally display links based on user roles.
+
+
+## Handling Multiple Roles
+
+
+To allow multiple roles access to a route, instead of defining multiple middleware entries, enhance the middleware and user model:
+
+
+- Modify the middleware to accept multiple roles.
+- Add a `hasAnyRole` method to the User model that accepts an array of roles and returns true if the user has any of them.
+
+
+Example `hasAnyRole` method:
+
+
+```php
+public function hasAnyRole(array $roles)
+{
+    return $this->roles()->whereIn('name', $roles)->exists();
+}
+```
+
+
+Update the middleware to use this method to check access.
+
+
+Now, you can specify multiple roles in middleware:
+
+
+```php
+Route::middleware(['role:admin,author,editor'])->group(function () {
+    Route::resource('articles', ArticleController::class);
+});
+```
+
+
+## Summary
+
+
+- Use role-based middleware instead of gates for route authorization.
+- Register middleware with an alias for easy use.
+- Enhance user model with `hasAnyRole` to check multiple roles.
+- Update views to conditionally show UI elements based on roles.
+- Next, we'll simplify role checks in views with a custom Blade directive.
+
+
+
+
+Making Custom Directives
+Inside our Vue components, we often need to check if a user has a specific role. While the user model provides methods like `hasRole` and `hasAnyRole`, using them repeatedly can be verbose.
+
+
+To simplify this, we can create a custom Blade directive called `@role` that accepts a comma-separated list of roles, mirroring how we use role middleware in routes.
+
+
+### Creating the `@role` Directive
+
+
+In the `AppServiceProvider`, register the directive in the `boot` method:
+
+
+```php
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Auth;
+
+
+Blade::directive('role', function ($expression) {
+    return "<?php if(auth()->check() && auth()->user()->hasAnyRole(explode(',', {$expression}))): ?>";
+});
+
+
+Blade::directive('endrole', function () {
+    return '<?php endif; ?>';
+});
+```
+
+
+This directive checks if the authenticated user has any of the roles passed as a comma-separated string.
+
+
+### Using the Directive in Views
+
+
+You can now use the directive like this:
+
+
+```blade
+@role('admin,author')
+    <a href="/admin">Admin Panel</a>
+@endrole
+```
+
+
+This will render the link only if the user has either the `admin` or `author` role.
+
+
+### Testing the Directive
+
+
+- When signed in as an admin, the link is visible.
+- When signed in as an author, the link is also visible.
+- When signed in as a user without those roles, the link is hidden.
+
+
+If a user tries to access a route without the proper role, the middleware will return a 403 unauthorized response.
+
+
+### Role-Based Visibility in Other Views
+
+
+For example, in an articles index view, you might want only admins and authors to see a "Create Article" link:
+
+
+```blade
+@role('admin,author')
+    <a href="{{ route('articles.create') }}">Create Article</a>
+@endrole
+```
+
+
+Editors without those roles won't see the link.
+
+
+### Handling More Complex Permissions
+
+
+For permissions that depend on ownership or other conditions (e.g., editing only one's own articles), gates are still necessary. Role checks alone can't handle such cases.
+
+
+### Optimizing Role Checks
+
+
+One issue is that each role check hits the database, which can be inefficient when done multiple times per request (in middleware and views).
+
+
+To reduce database queries, consider caching the user's roles or eager loading them once per request. This way, multiple role checks won't trigger repeated database queries.
+
+
+We'll explore optimizing these database interactions in the next episode.
+
+
+Loading Roles Into Context
+One issue with role-based access systems is that checking if a user belongs to a given role can lead to multiple database queries within a single request, which is inefficient. For example, in a single request, the database might be hit multiple times: once by the role middleware on route setup, once in the navigation view to show admin links, and once in the articles index route to check roles.
+
+
+To solve this, we can create middleware whose sole purpose is to load the user's roles into the request context. This way, subsequent role checks within the same request will use cached role data from the context instead of hitting the database repeatedly. This approach is efficient and maintains data integrity because the context is refreshed on every request.
+
+
+## What is Context?
+
+
+<blockquote>
+Context is a session-like storage scoped to a single request. You can load data into the context and access it anywhere within that request. Once the request ends, the context is cleared.
+</blockquote>
+
+
+## Implementing Load Roles Middleware
+
+
+1. **Check if the user is authenticated**: If not, skip loading roles.
+2. **Add roles to the context**: Use the `addHidden` method to add roles without logging them.
+3. **Normalize roles to lowercase**: Since databases are usually case-insensitive, convert all role names to lowercase using `array_map` and `strtolower` to ensure case-insensitive comparisons.
+
+
+Example snippet to add roles to context:
+
+
+```php
+if (auth()->check()) {
+    context()->addHidden('roles', array_map('strtolower', auth()->user()->roles->pluck('name')->toArray()));
+}
+```
+
+
+## Registering Middleware
+
+
+Register the middleware in `app/Http/Kernel.php` by appending it to the `web` middleware group. This ensures roles are loaded for every web request, and session/authentication middleware runs before it.
+
+
+## Updating User Model Role Checks
+
+
+Modify the `hasRole` and `hasAnyRole` methods to first check the context for roles:
+
+
+- Use `context()->hasHidden('roles')` to check if roles are cached.
+- If cached, check roles in the context array.
+- Otherwise, fall back to querying the database.
+
+
+Example for `hasRole`:
+
+
+```php
+public function hasRole(string $role): bool
+{
+    if (context()->hasHidden('roles')) {
+        return in_array(strtolower($role), context('roles'));
+    }
+
+
+    // Fallback to database check
+    return $this->roles()->where('name', $role)->exists();
+}
+```
+
+
+For `hasAnyRole`, normalize the input array to lowercase and use `array_intersect` to find matching roles.
+
+
+## Testing and Verification
+
+
+- In the browser, verify that admin links and buttons appear only for users with appropriate roles.
+- Test removing roles and verifying UI changes accordingly.
+- Test mixed-case role names to ensure case-insensitive matching works.
+
+
+## Summary
+
+
+Using context to cache user roles per request reduces database queries and improves efficiency. This approach maintains data integrity since the context is refreshed on every request. Role checks become simple array lookups in the context, falling back to database queries only if needed.
+
+
+Context was introduced after Laravel 11 and is a powerful feature for optimizing request-scoped data access.
+
+
+
+
+Creating Policies
+Using roles to control how users can or can't access certain parts of the application is very useful, but sometimes you need more granular control. For example, if you are signed in as an author, authors should only be able to edit their own articles—they cannot edit anyone else's.
+
+
+Our application is currently set up to enforce this because, several episodes ago, we defined a gate called the Manage Articles gate. If the user has the admin or editor role, they can edit any article. Otherwise, the user must have the author role, and their user ID must match the article's author ID.
+
+
+There's nothing wrong with using a gate; in fact, gates are designed for this kind of granular access control. However, Laravel offers another mechanism that is very similar: policies.
+
+
+## Policies
+
+
+A policy is essentially a class that defines access rules for a particular model or resource. By creating an `ArticlePolicy`, we centralize all access rules related to articles inside this class. This means we don't have to create multiple gates to control access; instead, we store all rules for working with articles here.
+
+
+To use a policy, define a method inside the policy class. The method name is arbitrary but should be meaningful. For example, if we want to control updating an article, we can define an `update` method.
+
+
+This method automatically receives the authenticated user and the article instance to work with. Inside the method, you check the user's roles and ownership:
+
+
+- If the user is an admin or editor, return `true`.
+- Otherwise, the user must be an author, and their user ID must match the article's author ID.
+
+
+This logic mirrors what we had in the Manage Articles gate, but now it's encapsulated within the `ArticlePolicy`.
+
+
+### Using the Policy
+
+
+We used the gate in two places:
+
+
+- In the Article Update Request, where we checked if the user can manage articles. We can replace that with a check for the `update` method on the policy.
+- In the articles index view, where we used the `@can` directive to check if the user can manage articles. Now, we check if the user can update the article.
+
+
+Everything will work the same as before.
+
+
+### How Laravel Knows About the Policy
+
+
+Laravel automatically associates policies with models if you follow conventions:
+
+
+- The policy class is placed inside the `app/Policies` directory.
+- The policy class is named after the model with the `Policy` suffix (e.g., `ArticlePolicy` for the `Article` model).
+
+
+Because of this, Laravel automatically registers the policy and binds it to the model. When you check a policy involving an article, Laravel calls the corresponding method on the `ArticlePolicy` class.
+
+
+### Creating a Policy with Predefined Methods
+
+
+You can create a policy with predefined methods using the following Artisan command:
+
+
+```bash
+php artisan make:policy ArticlePolicy --model=Article
+```
+
+
+This creates an `ArticlePolicy` class with methods like `viewAny`, `view`, `create`, `update`, `delete`, and more. These method names are arbitrary, so you can delete or modify them as needed. In our case, we'll keep everything and use the `update` method.
+
+
+### Registering Policies Manually
+
+
+If your policy does not follow conventions, you can manually register it in the `AppServiceProvider` using the Gate facade:
+
+
+```php
+use Illuminate\Support\Facades\Gate;
+use App\Models\Article;
+use App\Policies\ArticlePolicy;
+
+
+public function boot()
+{
+    Gate::policy(Article::class, ArticlePolicy::class);
+}
+```
+
+
+This binds the `ArticlePolicy` to the `Article` model. However, since our policy follows conventions, this step is unnecessary.
+
+
+## Why Use Policies?
+
+
+You might wonder why use policies instead of just defining many gates. While you can define gates for everything, policies provide a centralized place to organize all access rules for a given model or resource. This keeps your authorization logic neat and maintainable.
+
+
+Ultimately, policies and gates achieve the same goals, but policies offer better organization.
+
+
+We'll continue exploring policies in the next episode.
+
+
+Defining and Using Abilities
+Now that we have an article policy, let's use it to define all access controls related to articles. We're transitioning away from relying solely on roles in middleware and directives, especially for articles where more granular control is needed.
+
+
+Previously, the `update` method in the article policy lacked a return statement, which should have caused an error. That’s fixed now.
+
+
+The goal is to centralize authorization logic within the policy. Currently, the article update request uses this policy, but nothing prevents a user from accessing the edit form of an article they don't own.
+
+
+For example, if signed in as the author, you can access the edit form of an article written by another user, but submitting the form fails authorization.
+
+
+To prevent unauthorized users from even reaching the edit form, we modify the `edit` method in the ArticlesController.
+
+
+### Using `cannot` Method on User
+
+
+One straightforward approach is to check if the authenticated user cannot update the article and abort if so:
+
+
+```php
+if (auth()->user()->cannot('update', $article)) {
+    abort(403);
+}
+```
+
+
+This results in a 403 Forbidden response when unauthorized users try to access the edit form.
+
+
+### Using the Gate Facade's `denies` Method
+
+
+Alternatively, you can use the Gate facade's `denies` method, which is the inverse of `allows`:
+
+
+```php
+use Illuminate\Support\Facades\Gate;
+
+
+if (Gate::denies('update', $article)) {
+    abort(403);
+}
+```
+
+
+This approach is arguably more readable.
+
+
+### Using the Gate Facade's `authorize` Method
+
+
+A cleaner way is to use the `authorize` method, which throws an authorization exception automatically if the user is not allowed:
+
+
+```php
+Gate::authorize('update', $article);
+```
+
+
+This eliminates the need for an explicit `if` statement.
+
+
+### Returning Access Responses in Policies
+
+
+Instead of returning a Boolean, policies can return an access response, allowing custom denial messages:
+
+
+```php
+use Illuminate\Auth\Access\Response;
+
+
+public function update(User $user, Article $article)
+{
+    if ($user->hasRole('author') && $user->id === $article->user_id) {
+        return Response::allow();
+    }
+
+
+    return Response::deny('You do not own this article');
+}
+```
+
+
+This custom message is shown when authorization fails.
+
+
+### Handling Custom Messages in Form Requests
+
+
+In the article update request's `authorized` method, use the Gate facade's `inspect` method to get the access response:
+
+
+```php
+$response = Gate::inspect('update', $article);
+
+
+if ($response->allowed()) {
+    return true;
+}
+
+
+throw new AuthorizationException($response->message());
+```
+
+
+This way, the custom denial message is displayed instead of a generic 403 error.
+
+
+### Returning 404 Instead of 403
+
+
+Sometimes, for security, you may want to return a 404 Not Found instead of a 403 Forbidden, to hide the existence of the resource:
+
+
+```php
+return Response::deny('Not Found', 404);
+```
+
+
+Throw a `ModelNotFoundException` in this case to return a 404 response.
+
+
+This ensures consistency between accessing the edit form and submitting it.
+
+
+---
+
+
+### Summary
+
+
+- Use policies to centralize authorization logic.
+- Prevent unauthorized access to edit forms by checking authorization in controller methods.
+- Use `cannot`, `denies`, or `authorize` methods to check permissions.
+- Return access responses with custom messages for better feedback.
+- Handle access responses in form requests to display messages properly.
+- Optionally return 404 responses to hide resource existence.
+- Choose the approach that best fits your application's needs and style.
+
+
+Completing the Policy
+Now that we are using our Article policy, let's implement all the other abilities to keep things consistent. The purpose of a policy is to define all access controls for a model in a single place.
+
+
+### Delete Ability
+
+
+The delete ability will be similar to the update ability: a user must be an admin, editor, or the author who created the article. Although you could reuse the update policy, it's better to keep them separate for future flexibility.
+
+
+In the controller's `destroy` method, apply the delete policy to protect the action.
+
+
+### Other Abilities
+
+
+We won't implement `restore` or `forceDelete` since these are optional and not needed for our purposes.
+
+
+The `viewAny` ability will be useful, but the `view` ability is unnecessary because viewing articles is unrestricted.
+
+
+### Create Ability
+
+
+Users can create new articles if they are admins or authors. Following the pattern of returning responses, if the user is authorized, return an allow response; otherwise, deny as "not found" to keep consistent with the update policy.
+
+
+In the controller's create view and store method, check the create ability on the Article model class (not the policy class). Laravel resolves the policy based on the model type.
+
+
+In the store method, use the article create request to inspect the authorization response. If allowed, proceed; otherwise, throw a `ModelNotFoundException` to return a 404.
+
+
+### Filtering Articles in Index
+
+
+Authors should not see articles they are unauthorized to view (e.g., admin or editor articles). To enforce this, add a query scope `visibleTo` on the Article model:
+
+
+```php
+public function scopeVisibleTo($query, User $user)
+{
+    if ($user->can('viewAny', Article::class)) {
+        return $query;
+    }
+
+
+    return $query->where('author_id', $user->id);
+}
+```
+
+
+The `viewAny` ability returns true if the user is an admin or editor; authors cannot view all articles.
+
+
+In the controller, use this scope to filter articles based on the signed-in user.
+
+
+### Blade View Authorization
+
+
+In the index view, use the `@can` directive to conditionally show the "Create" button based on the create ability:
+
+
+```blade
+@can('create', App\Models\Article::class)
+    <a href="{{ route('articles.create') }}">Create</a>
+@endcan
+```
+
+
+This removes reliance on roles and uses policies exclusively.
+
+
+### Testing Authorization
+
+
+- As an editor, you should see all articles and be able to edit or delete them but not create new ones.
+- As an admin or author, authorization will behave accordingly.
+
+
+### Summary
+
+
+When implementing policies, it's a good idea to define all necessary abilities upfront. This centralizes access rules, making it easier to check permissions throughout your application—in controllers, views, models, or services.
+
+
+For abilities that require a specific model instance, pass that instance. For generic abilities without a specific model, pass the model class so Laravel can resolve the correct policy.
+
+
+Policies are easy to use and can be applied anywhere you need to check user authorization.
+
+
+Managing Roles
+Managing permissions is just as important as checking them. Currently, our permissions are based on roles, and managing roles is straightforward.
+
+
+### Preventing Users from Deleting Themselves
+
+
+First, ensure a user cannot delete themselves. This is handled in two places:
+
+
+- **In the index view**: Hide the delete button for the currently logged-in user by checking if the user ID matches.
+
+
+```blade
+@if(auth()->id() !== $user->id)
+    <!-- Show delete button -->
+@endif
+```
+
+
+- **In the controller's destroy method**: Check if the authenticated user is trying to delete themselves, and abort with a 403 Forbidden response.
+
+
+```php
+if (auth()->id() === $user->id) {
+    abort(403, 'You cannot delete yourself.');
+}
+```
+
+
+This prevents both UI access and direct POST requests from deleting oneself.
+
+
+### Editing User Roles
+
+
+In the user edit form:
+
+
+- Remove the email field since users shouldn't change their email here.
+- Add a multiple select box for roles, allowing assignment of multiple roles.
+
+
+To populate the select box:
+
+
+- Pass all roles to the view from the controller's edit method.
+- Pre-select roles the user already has by checking with `hasRole()`.
+
+
+Example in Blade:
+
+
+```blade
+<select name="roles[]" multiple id="roles">
+    @foreach($roles as $role)
+        <option value="{{ $role->id }}" {{ $user->hasRole($role->name) ? 'selected' : '' }}>
+            {{ $role->name }}
+        </option>
+    @endforeach
+</select>
+```
+
+
+### Handling Role Selection Bug
+
+
+A bug can occur if the context checks the signed-in user's roles instead of the user being edited. Fix this by:
+
+
+- Checking if the signed-in user is the same as the user being edited.
+- If yes, use the context roles; otherwise, query the database.
+
+
+Apply the same logic for `hasAnyRole()`.
+
+
+### Saving Roles and Validation
+
+
+In the update controller method:
+
+
+- Update user attributes as usual.
+- Sync roles with the submitted roles array.
+
+
+In the request validation:
+
+
+- Allow `roles` to be nullable or an array.
+- Validate each role ID as an integer and that it exists in the roles table.
+
+
+### Preventing Admins from Removing Their Own Admin Role
+
+
+To avoid breaking the system by removing the last admin:
+
+
+- Use the `withValidator` method in the update request to add custom validation after default rules.
+
+
+Example:
+
+
+```php
+public function withValidator($validator)
+{
+    $validator->after(function ($validator) {
+        if ($this->user()->id === $this->route('user')->id) {
+            $adminRoleId = Role::where('name', 'admin')->first()->id;
+            $roles = $this->input('roles', []);
+            if (!in_array($adminRoleId, $roles)) {
+                $validator->errors()->add('roles', 'You cannot remove the admin role from yourself.');
+            }
+        }
+    });
+}
+```
+
+
+This ensures admins cannot remove their own admin role.
+
+
+### Summary
+
+
+- Hide delete buttons and prevent self-deletion in the controller.
+- Use a multiple select box for role assignment, pre-selecting existing roles.
+- Fix context bugs by distinguishing between signed-in user and edited user.
+- Validate roles properly and prevent admins from removing their own admin role.
+- This approach is simple and effective for role-based permission management.
+
+
+More advanced solutions to handle role name changes and other scenarios will be covered in the next episode.
+
+
+
+
+Protecting Roles
+Our role-based system is a hybrid approach: some parts are soft-coded in the database (like roles and their assignments), while the actual authorization logic is hard-coded in the application code.
+
+
+Hard-coding everything means any change requires code modifications, while fully soft-coding everything (including routes, middleware, and authorization logic) is flexible but complex.
+
+
+The challenge with soft-coded roles is that they can change dynamically. For example, if you edit the admin role in the database but your authorization logic is hard-coded, the application might break or behave unexpectedly.
+
+
+To prepare for such changes, it's important to design your roles table with both a human-readable name and a unique, immutable identifier (called here the **auth code**). The auth code is what your application uses internally to check roles, while the name is for display purposes.
+
+
+### Updating the Roles Table
+
+
+- Add an `auth_code` column to the roles table.
+- Use `auth_code` for all role checks in your code instead of the name.
+- Keep the name for user-friendly display.
+
+
+### Adjusting Seeders and Authorization Checks
+
+
+- Update your database seeders to set `auth_code` values for roles (e.g., `admin`, `author`, `editor`).
+- Modify middleware and user model methods (`hasRole`, `hasAnyRole`) to check `auth_code` instead of name.
+
+
+### Benefits of This Approach
+
+
+- You can edit role names without breaking authorization logic.
+- Authorization checks remain consistent and reliable.
+- The system remains flexible and maintainable.
+
+
+### Updating Role Management UI
+
+
+- When creating roles, include an input for `auth_code`.
+- Validate that `auth_code` is required and unique.
+- Make `auth_code` read-only on the edit form to prevent changes.
+- Display `auth_code` alongside the role name in listings for clarity.
+
+
+### Summary
+
+
+This hybrid system balances flexibility and stability by soft-coding role data but hard-coding authorization logic based on stable identifiers. Planning for change by using immutable auth codes prevents issues when role names or assignments evolve. Since all authorization checks rely on centralized methods, updating those methods to use `auth_code` makes the transition smooth and maintainable.
+
+
+Transitioning to Permissions
+Role-based authorization systems are straightforward to implement and understand, and they work well for many applications. However, as your application grows, you may need more granular control over permissions rather than just assigning broad roles. Managing numerous roles can become cumbersome, so transitioning to a permission-based system is often beneficial.
+
+
+## Transitioning from Roles to Permissions
+
+
+Instead of relying solely on role middleware in your routes, you can use Laravel's built-in authorization features like policies and gates. For example, replace role middleware with the `can` middleware:
+
+
+```php
+Route::middleware('can:manage-articles')->group(function () {
+    Route::resource('articles', ArticleController::class);
+});
+```
+
+
+Here, `manage-articles` corresponds to a method in your `ArticlePolicy`:
+
+
+```php
+public function manageArticles(User $user)
+{
+    return $user->hasAnyRole(['admin', 'editor', 'author']);
+}
+```
+
+
+This abstracts permission checks and makes your authorization logic more flexible.
+
+
+## Defining Gates for Specific Permissions
+
+
+For actions like managing users, you can define gates in your `AuthServiceProvider`:
+
+
+```php
+Gate::define('manage-users', function (User $user) {
+    return $user->hasRole('admin');
+});
+```
+
+
+Then use the gate in your routes or views:
+
+
+```php
+Route::middleware('can:manage-users')->group(function () {
+    // User management routes
+});
+```
+
+
+And in Blade:
+
+
+```blade
+@can('manage-users')
+    <!-- Show admin links -->
+@endcan
+```
+
+
+## Removing Role Middleware and Directives
+
+
+Clean up your codebase by removing custom role middleware and directives, replacing them with policies and gates that check permissions.
+
+
+## Implementing Permissions
+
+
+Create a `Permission` model and migration to store individual permissions:
+
+
+```php
+Schema::create('permissions', function (Blueprint $table) {
+    $table->id();
+    $table->string('auth_code')->unique();
+    $table->string('description')->nullable();
+    $table->timestamps();
+});
+```
+
+
+Add a JSON `permissions` column to your `users` table to store assigned permissions:
+
+
+```php
+Schema::table('users', function (Blueprint $table) {
+    $table->json('permissions')->nullable();
+});
+```
+
+
+Seed your database with permissions following a naming convention like `model:action` (e.g., `article:create`, `article:update-any`).
+
+
+Assign permissions to users directly or via groups (to be covered later).
+
+
+## User Model Updates
+
+
+In your `User` model:
+
+
+- Add `permissions` to `$fillable` and cast it as an array.
+- Implement methods to check permissions:
+
+
+```php
+public function hasPermission(string $permission): bool
+{
+    return in_array(strtolower($permission), $this->permissions ?? []);
+}
+
+
+public function hasAnyPermission(array $permissions): bool
+{
+    $permissions = array_map('strtolower', $permissions);
+    return !empty(array_intersect($permissions, $this->permissions ?? []));
+}
+```
+
+
+## Using Permissions in Policies
+
+
+Update your policies to check permissions instead of roles:
+
+
+```php
+public function viewAny(User $user)
+{
+    return $user->hasAnyPermission([
+        'article:create',
+        'article:update-any',
+        'article:delete-any',
+    ]);
+}
+
+
+public function update(User $user, Article $article)
+{
+    return $user->hasPermission('article:update-any') ||
+           ($user->hasPermission('article:update') && $user->id === $article->user_id);
+}
+```
+
+
+## Summary
+
+
+- Move from role-based to permission-based authorization for finer control.
+- Use Laravel policies and gates with permission checks.
+- Store permissions as JSON on the user model.
+- Seed permissions with a clear naming convention.
+- Implement helper methods on the user model to check permissions.
+- Replace role middleware and directives with `can` middleware and Blade directives.
+- Plan to introduce permission groups for easier management in future iterations.
+
+
+This approach enhances flexibility and control over user access in your Laravel application.
+
+
+Implementing Groups
+In the previous episode, we implemented permissions, but we didn't implement anything for managing those permissions.
+
+
+Off-screen, I took the liberty of implementing permission management because it was repetitive. I basically copied what I did with roles and renamed it to permissions. It's basically the same, and I'm sure you didn't want to see me do it because I sure didn't want to see me do it. However, there is a distinct difference, especially when it comes to updating the user.
+
+
+In the form, we have the username and the permissions, but we store these permissions differently now. With roles, we had a pivot table. With permissions, we just have a single column in the user table. So when updating the user, what we had before really isn't going to work.
+
+
+We will need to:
+
+
+- Get the permissions we want to assign to the user by calling the `whereIn` method where the ID is in the permissions from the request.
+- Update the user’s name from the request.
+- Update the permissions with the permissions retrieved from the database.
+
+
+However, that's not enough because in that database column, we have a JSON array that simply contains the names of the auth codes, and nothing else about those permissions.
+
+
+We want to pluck the auth codes, which will be sufficient so that whenever we save a user, we save the permissions assigned to that user.
+
+
+We can easily test this by taking our author user and assigning them the permission to create a user. After saving and refreshing, the permission is there. But that's a horrible decision, so we remove that permission so the author can only do author things.
+
+
+When it comes to permissions, everything is in place: we can create, edit, and delete. The same logic applies as with roles. The auth code is read-only and cannot be changed after creation. Everything else is just like roles.
+
+
+## Implementing Groups
+
+
+Now we need to implement groups. To do that, we need a model for our group.
+
+
+Let's create a new model called `Group` because it's easier to type than `MigrationGroup`. We want the migration as well as another migration for a pivot table because many permissions can belong to many groups and vice versa.
+
+
+So, we create a pivot table migration named `create_group_permission_table`. This table will have two foreign keys:
+
+
+- `group_id` constrained with `onDelete('cascade')`
+- `permission_id` constrained similarly
+
+
+This pivot table is very simple.
+
+
+Next, we open the group migration to define the groups table. We'll keep it simple with just a `name` column. You could argue for a unique identifier like an auth code, but for this case, the name is good enough.
+
+
+After creating these migrations, run them to update the database:
+
+
+```bash
+php artisan migrate
+```
+
+
+## Updating Models
+
+
+Open the Group and Permission models to make some changes.
+
+
+In the Permission model, add the fillable array:
+
+
+```php
+protected $fillable = ['auth_code', 'description'];
+```
+
+
+Set up the relationship to groups as a many-to-many:
+
+
+```php
+public function groups()
+{
+    return $this->belongsToMany(Group::class);
+}
+```
+
+
+In the Group model, define the inverse relationship to permissions:
+
+
+```php
+protected $fillable = ['name'];
+
+
+public function permissions()
+{
+    return $this->belongsToMany(Permission::class);
+}
+```
+
+
+## Routes and Navigation
+
+
+Open the routes file. I've implemented most of the group management already. It's almost identical to role management.
+
+
+Add routes for groups pointing to the GroupsController.
+
+
+In the navigation view, add a link for groups with the route `groups.index`. Make it active when the current route is `groups.index`.
+
+
+Inside the browser, you should see the groups link and the index page labeled "Groups" (not "Roles"—I fixed that to avoid confusion).
+
+
+## Group Create and Edit Views
+
+
+Open the create view for groups. We need to be able to assign permissions to the group.
+
+
+We can reuse the select box from the user edit view, but with some changes:
+
+
+- Since we're creating a new group, there are no permissions assigned yet.
+- We want a simple select box to choose permissions.
+
+
+Open the edit view for groups and paste in the same select box. Here, we do need to check which permissions the group already has.
+
+
+Instead of implementing a `hasPermission` method on the group model, we can use:
+
+
+```php
+$group->permissions->contains($permission)
+```
+
+
+This will check if the group has a specific permission.
+
+
+Back in the browser, you can now create a group and select permissions.
+
+
+## Groups Controller
+
+
+Open the GroupsController and look at the `store` method.
+
+
+Instead of creating the group with all data at once, do this:
+
+
+```php
+$group = Group::create([
+    'name' => $request->input('name'),
+]);
+
+
+$group->permissions()->sync($request->input('permissions', []));
+```
+
+
+This creates the group and then syncs the permissions from the request.
+
+
+The `update` method is similar:
+
+
+```php
+$group->update([
+    'name' => $request->input('name'),
+]);
+
+
+$group->permissions()->sync($request->input('permissions', []));
+```
+
+
+## Testing Group Management
+
+
+Back in the browser, create a new group called "Article Authors." Assign permissions to create, update, and delete articles.
+
+
+After saving, you can edit the group and see the assigned permissions.
+
+
+If you update and view again, you can confirm the permissions are properly set.
+
+
+## Summary
+
+
+Now we can:
+
+
+- Manage users
+- Create and manage permissions and assign them to users
+- Create groups and assign permissions to those groups
+
+
+The next step is to assign users to groups. It sounds complicated, and it kind of is, but it will be worth it.
+
+
+In the next episode, we will implement that functionality and see how it all works together.
+
+
+Assigning Users to Groups
+Now that we have our groups set up, the next step is to assign users to these groups. We'll create a new migration called `create_group_user_table` to serve as a pivot table, similar to how permissions are assigned to groups.
+
+
+## Creating the Pivot Table Migration
+
+
+The migration will include two foreign ID columns:
+
+
+- `group_id`
+- `user_id`
+
+
+Both will have `onDelete('cascade')` to maintain referential integrity.
+
+
+After defining the migration, run it to create the table.
+
+
+## Defining Relationships in Models
+
+
+In the `Group` model, add a relationship to users by copying the existing permissions relationship and adjusting it:
+
+
+```php
+public function users()
+{
+    return $this->belongsToMany(User::class)->withTimestamps();
+}
+```
+
+
+In the `User` model, add the inverse relationship:
+
+
+```php
+public function groups()
+{
+    return $this->belongsToMany(Group::class)->withTimestamps();
+}
+```
+
+
+### Groups vs Roles
+
+
+Roles and groups may seem similar, but in this setup:
+
+
+- **Roles** represent user roles (e.g., admin, editor).
+- **Groups** are collections to which users and permissions can be assigned.
+
+
+We're transitioning away from roles and focusing on groups for permission management.
+
+
+## Updating the User Edit View and Controller
+
+
+In the user edit form, include groups alongside permissions. Retrieve all groups in the controller and pass them to the view:
+
+
+```php
+$groups = Group::all();
+return view('users.edit', compact('user', 'permissions', 'groups'));
+```
+
+
+In the edit view, replicate the permissions UI for groups, adjusting variable names and logic accordingly. For example, to check if a group is selected:
+
+
+```blade
+@if($user->groups->contains($group))
+    selected
+@endif
+```
+
+
+## Syncing Groups on Update
+
+
+In the user controller's update method, sync the user's groups with the submitted data:
+
+
+```php
+$user->groups()->sync($request->input('groups', []));
+```
+
+
+This updates the pivot table without detaching unrelated relationships.
+
+
+## Testing Group Assignments
+
+
+In the browser, verify that assigning and removing users from groups works as expected. The selections should persist after saving.
+
+
+## Cleaning Up Roles
+
+
+Since we're moving away from roles, remove role-related methods from the `User` model, such as:
+
+
+- `roles()`
+- `hasRole()`
+- `hasAnyRole()`
+
+
+Also, update or remove any middleware or code that references roles. For example, in the `LoadRolesMiddleware`, remove role loading logic but keep permission loading intact.
+
+
+## Permissions and Groups
+
+
+Permissions remain central. You can check if a user belongs to a group, but ultimately, permission checks govern access.
+
+
+In the next episode, we'll refactor the middleware to load all permissions efficiently, making it easier to determine user capabilities.
+
+
+Loading Permissions Into Context
+As mentioned before, now that we have groups, we could check if a user belongs to a given group and grant permissions that way. However, it makes more sense to distill everything down to individual permissions since that's how permissions are implemented.
+
+
+The first step is to rename our `loadRoles` middleware to `loadPermissionsMiddleware` because we no longer have roles, only permissions. We'll leave the middleware itself alone for now.
+
+
+Instead of the previous complex approach to checking roles with methods like `hasRole` and `hasAnyRole`, we can simplify permission checks. For example, the `hasPermission` method could rely on a new method called `getAllPermissions` that returns a collection of all permissions for the user. Then, checking if the user has a specific permission is as simple as checking if the collection contains the lowercase version of the requested permission.
+
+
+This `getAllPermissions` method will be responsible for:
+
+
+- Checking if the user is signed in and if we're working with the currently logged-in user.
+- Fetching permissions from the context if available.
+- Otherwise, building the collection of all permissions.
+
+
+Let's define `getAllPermissions` without implementing it fully yet.
+
+
+Similarly, the `hasAnyPermission` method can be improved by converting the provided permissions to lowercase (using `array_map` with `strtolower`), then checking if the user's permissions intersect with these. If the intersection is not empty, the user is allowed the action.
+
+
+### Implementing getAllPermissions
+
+
+The method will first check if the currently signed-in user is the same as the user we're working with. If so, and if the context has a hidden key for permissions, it retrieves permissions from the context.
+
+
+If not, it builds the collection by:
+
+
+- Getting the user's groups with their permissions.
+- Extracting and flattening the permissions.
+- Plucking the `auth_code` from each permission (which identifies the permission).
+- Getting the user's own permissions from the permissions column as a collection.
+- Merging group permissions with the user's own permissions.
+- Filtering for unique values.
+- Converting all permission strings to lowercase.
+
+
+This way, all the complexity is encapsulated inside this method, making it easy to check if a user has a single permission or multiple permissions.
+
+
+When loading data into the context, we simply check if the user is authenticated and then call this method to add hidden permissions.
+
+
+### Summary of getAllPermissions Logic
+
+
+- If the signed-in user matches the user in question and permissions exist in the context, return those.
+- Otherwise, build the collection by:
+  - Getting groups with permissions.
+  - Extracting and flattening permissions.
+  - Plucking `auth_code` from permissions.
+  - Collecting the user's own permissions.
+  - Merging and filtering unique values.
+  - Converting all to lowercase.
+
+
+### Testing Permission Checks
+
+
+Although we don't have tests yet, we can verify the implementation manually.
+
+
+For example, if we modify `hasPermission` to always return `false`, all permission-based buttons should disappear, even when signed in as an admin. This confirms that permission checks are working.
+
+
+Similarly, testing `hasAnyPermission` is critical because many parts of the application rely on it. If it returns false, the user will be unauthorized to perform actions.
+
+
+### Reflections on the Implementation
+
+
+This approach shows the nature of software development: rarely is the first code final. We write working code and then refactor it into something easier to read and maintain.
+
+
+I like how the `getAllPermissions` method centralizes all the complexity, so checking permissions or loading them into the context is as simple as calling this one method.
+
+
+Implementing Negative Permissions
+
+
+When discussing permissions, it's important to consider **negative permissions**—explicit permissions that deny access to certain actions. These serve multiple purposes:
+
+
+- They explicitly prevent access to specific features.
+- They improve documentation and clarity in group-based permission systems by clearly indicating what users cannot do.
+
+
+For example, you might create a negative permission like **deny delete any article**. This permission would prevent a user from deleting articles they do not own, even if they belong to a group that generally has delete rights.
+
+
+## Implementing Negative Permissions
+
+
+Create the negative permission with a descriptive name, such as:
+
+
+```
+deny delete any article
+```
+
+
+Assign this permission to a user or group as needed. For instance, an author might belong to an editors group with permission to update and delete any article, but you want to prevent the author from deleting articles by others.
+
+
+## Enforcing Negative Permissions in Policies
+
+
+In your article policy's `delete` method, check for the negative permission first, as negative permissions should take precedence over positive ones:
+
+
+```php
+public function delete(User $user, Article $article)
+{
+    if ($user->hasPermission('deny delete any article')) {
+        return $this->deny('Not authorized.');
+    }
+
+
+    // Other permission checks...
+}
+```
+
+
+If the user has the negative permission, immediately deny access.
+
+
+## Fixing View Logic
+
+
+Ensure your Blade views check the correct permission for showing delete buttons. For example:
+
+
+```blade
+@can('delete', $article)
+    <!-- Show delete button -->
+@endcan
+```
+
+
+Previously, the delete button might have been shown based on the `update` permission, which is incorrect.
+
+
+## Handling Own vs. Others' Articles
+
+
+Add helper methods to the `User` model to clarify ownership checks:
+
+
+```php
+public function wrote(Article $article): bool
+{
+    return $this->id === $article->author_id;
+}
+
+
+public function didNotWrite(Article $article): bool
+{
+    return $this->id !== $article->author_id;
+}
+```
+
+
+Use these in your policy to differentiate behavior:
+
+
+```php
+if ($user->didNotWrite($article)) {
+    if ($user->hasPermission('deny delete any article')) {
+        return $this->deny('Not authorized.');
+    }
+
+
+    if ($user->hasPermission('delete any article')) {
+        return $this->allow();
+    }
+
+
+    return $this->deny('Not authorized.');
+}
+
+
+// For own articles
+if ($user->hasPermission('delete own article')) {
+    return $this->allow();
+}
+
+
+return $this->deny('Not authorized.');
+```
+
+
+## Extending to Other Actions
+
+
+Apply similar logic for update and create actions:
+
+
+- Deny if a negative permission exists.
+- Allow if a positive permission exists.
+- For create, simply check for a negative permission denying creation.
+
+
+## Summary
+
+
+- Negative permissions explicitly deny access and take precedence over positive permissions.
+- They improve clarity in permission systems, especially with group-based permissions.
+- Policies should first check for negative permissions before allowing actions.
+- Helper methods on the user model can clarify ownership checks.
+- Always plan for negative permissions when designing permission systems for fine-grained control.
+
+
+Using Enums
+One of the issues with using gates, policies, or even permissions is that we rely heavily on string literals. There's no way to completely avoid this, but currently, string literals are scattered all over the place. For example, in our article policy, we have several abilities like create, update, and delete. Whenever we check if a user can perform one of these abilities, we have to type out that string explicitly.
+
+
+This happens in various places: checking if the user is authorized to delete, checking if they can create inside the index view for articles, and so on. These are all strings we either type or copy and paste, which introduces the risk of typos.
+
+
+In today's development environment, we have tools to make this easier and safer. One such tool is an enum.
+
+
+Starting with Laravel 11.3, we can use enums and pass them to the `authorize` method, eliminating the need to rely on string literals. Enums provide a much safer way to handle these ability names.
+
+
+## Using Enums for Authorization Abilities
+
+
+First, ensure you have Laravel 11.3 or greater. If not, run `composer update` to upgrade.
+
+
+We will create a new enum called `ArticleAbilities` inside the `app` folder. This will be a string-backed enum with cases for each ability:
+
+
+```php
+<?php
+
+
+namespace App;
+
+
+enum ArticleAbilities: string
+{
+    case Create = 'create';
+    case Update = 'update';
+    case Delete = 'delete';
+}
+```
+
+
+Now, inside our articles controller, instead of using string literals, we use this enum:
+
+
+```php
+use App\ArticleAbilities;
+
+
+$this->authorize(ArticleAbilities::Create);
+$this->authorize(ArticleAbilities::Update);
+// and so on...
+```
+
+
+This replaces the string literals with enum cases, reducing the chance of typos.
+
+
+We also update the index view where we check abilities:
+
+
+```blade
+@can(App\ArticleAbilities::Delete)
+    <!-- delete button -->
+@endcan
+
+
+@can(App\ArticleAbilities::Update)
+    <!-- update button -->
+@endcan
+
+
+@can(App\ArticleAbilities::Create)
+    <!-- create button -->
+@endcan
+```
+
+
+Similarly, update the article update and create request classes to use the enum instead of strings.
+
+
+If you encounter an error like "ArticleAbilities not found," prefix the enum with the full namespace:
+
+
+```php
+use App\ArticleAbilities;
+```
+
+
+Though this requires a bit more typing, the safety and maintainability benefits outweigh the extra keystrokes.
+
+
+With these changes, creating, editing, and deleting articles works as before, but now with less risk of string literal typos.
+
+
+If you want to test the safety, try changing one of the enum values to an incorrect string like `createArticle`. The authorization will fail, and the UI will reflect that by hiding the create button.
+
+
+You can then update your article policy to match the new enum values:
+
+
+```php
+public function create(User $user)
+{
+    return $user->hasPermission('createArticle');
+}
+```
+
+
+Since your code depends on enums, you only need to update the enum and policy in two places. Everything else continues to work seamlessly.
+
+
+Refreshing the browser shows that create, edit, and delete abilities function correctly.
+
+
+Using enums not only helps avoid string literals everywhere but also makes your code much more maintainable, which is crucial as your application grows or when working with a team.
+
+
+## Extending Enums to Permissions
+
+
+We can take this approach further by creating an enum for permissions as well.
+
+
+Currently, in the article policy, we rely on string literals for permissions like `viewAny` or `createArticle`. These strings match values in the database, so syncing them is still necessary, but using enums reduces the risk of typos in code.
+
+
+Create another string-backed enum called `ArticlePermissions`:
+
+
+```php
+<?php
+
+
+namespace App;
+
+
+enum ArticlePermissions: string
+{
+    case Create = 'article_create';
+    // Add other permissions as needed
+}
+```
+
+
+However, the `hasPermission` method on the user model expects a string, so we need to update it to accept enums as well.
+
+
+Inside the `User` model, modify `hasPermission` like this:
+
+
+```php
+public function hasPermission(string|BackedEnum $permission): bool
+{
+    if ($permission instanceof BackedEnum) {
+        $permission = $permission->value;
+    }
+
+
+    // Existing permission check logic here
+}
+```
+
+
+This allows passing either a string or an enum, converting enums to their string values automatically.
+
+
+Similarly, update `hasAnyPermission` to handle arrays of strings or enums:
+
+
+```php
+public function hasAnyPermission(array $permissions): bool
+{
+    $permissions = array_map(fn($permission) => $permission instanceof BackedEnum ? $permission->value : strtolower($permission), $permissions);
+
+
+    // Existing logic to check permissions
+}
+```
+
+
+Now, in your article policy, import the `ArticlePermissions` enum and use it:
+
+
+```php
+use App\ArticlePermissions;
+
+
+public function create(User $user)
+{
+    return $user->hasPermission(ArticlePermissions::Create);
+}
+```
+
+
+In the browser, the Create button will appear or disappear based on the permission check.
+
+
+If you change the enum value to an incorrect string, the button disappears, indicating the permission check failed.
+
+
+You can define all your permission values as cases inside the `ArticlePermissions` enum. This reduces the error-proneness of typing string literals and makes your code more maintainable.
+
+
+As your application grows and especially when collaborating with others, this approach becomes very valuable.

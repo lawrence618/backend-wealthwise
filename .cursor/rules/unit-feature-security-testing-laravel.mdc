@@ -1,0 +1,545 @@
+---
+description: Comprehensive Laravel testing standards covering unit tests, feature tests, and security testing based on Laracasts documentation
+globs: backend-laravel-ww/tests/**/*.php, backend-laravel-ww/**/*Test.php
+alwaysApply: true
+---
+
+# Laravel Testing Standards
+
+This document establishes comprehensive testing standards for Laravel applications covering unit tests, feature tests, and security testing based on best practices from Laracasts documentation.
+
+## **Core Testing Principles**
+
+- **Test-Driven Development (TDD)**: Write tests first, then implement functionality
+- **Comprehensive Coverage**: Aim for 80%+ test coverage across all code
+- **Behavior Testing**: Test what the code does, not how it does it
+- **Security-First Testing**: Include security tests in every feature
+- **Fast and Reliable**: Tests should run quickly and consistently
+- **Maintainable**: Tests should be easy to understand and modify
+
+## **Testing Framework Setup**
+
+### **Pest Framework (Recommended)**
+- **Use Pest** as the primary testing framework for its elegant syntax
+- **Install Pest with Laravel plugin** for Laravel-specific features
+- **Configure in-memory SQLite** for fast, isolated tests
+
+```bash
+# Install Pest
+composer require pestphp/pest --dev
+composer require pestphp/pest-plugin-laravel --dev
+
+# Initialize Pest
+php artisan pest:install
+```
+
+### **Test Configuration**
+```php
+// pest.php
+<?php
+
+uses(RefreshDatabase::class);
+
+// Configure test database
+uses()->beforeEach(function () {
+    $this->seed(); // Seed test data if needed
+});
+```
+
+## **Unit Testing Standards**
+
+### **What to Test in Unit Tests**
+- **Individual methods and functions** in isolation
+- **Business logic** in service classes
+- **Model methods** and relationships
+- **Value objects** and domain logic
+- **Helper functions** and utilities
+
+### **Unit Test Structure**
+```php
+// ✅ DO: Well-structured unit test
+it('calculates installment amount correctly', function () {
+    // Arrange
+    $paymentSchedule = new PaymentSchedule();
+    $totalAmount = 1000;
+    $installments = 4;
+    
+    // Act
+    $result = $paymentSchedule->calculateInstallmentAmount($totalAmount, $installments);
+    
+    // Assert
+    expect($result)->toBe(250.0);
+});
+
+// ✅ DO: Test edge cases
+it('throws exception for zero installments', function () {
+    $paymentSchedule = new PaymentSchedule();
+    
+    expect(fn() => $paymentSchedule->calculateInstallmentAmount(1000, 0))
+        ->toThrow(InvalidArgumentException::class);
+});
+```
+
+### **Model Unit Tests**
+```php
+// ✅ DO: Test model relationships
+it('has many courses', function () {
+    $user = User::factory()->create();
+    $courses = Course::factory()->count(3)->create();
+    
+    $user->courses()->attach($courses);
+    
+    expect($user->courses)->toHaveCount(3);
+    expect($user->courses->first())->toBeInstanceOf(Course::class);
+});
+
+// ✅ DO: Test model scopes
+it('filters published posts', function () {
+    Post::factory()->create(['published_at' => now()]);
+    Post::factory()->create(['published_at' => null]);
+    
+    $publishedPosts = Post::published()->get();
+    
+    expect($publishedPosts)->toHaveCount(1);
+    expect($publishedPosts->first()->published_at)->not->toBeNull();
+});
+```
+
+### **Service Class Unit Tests**
+```php
+// ✅ DO: Test service methods in isolation
+it('creates post and sends notification', function () {
+    $user = User::factory()->create();
+    $postData = ['title' => 'Test Post', 'content' => 'Test Content'];
+    
+    $postService = new PostService();
+    $post = $postService->create($postData, $user);
+    
+    expect($post)->toBeInstanceOf(Post::class);
+    expect($post->title)->toBe('Test Post');
+    expect($post->user_id)->toBe($user->id);
+});
+```
+
+## **Feature Testing Standards**
+
+### **What to Test in Feature Tests**
+- **Complete user workflows** from start to finish
+- **API endpoints** and their responses
+- **Authentication and authorization** flows
+- **Database interactions** and data persistence
+- **Integration between components**
+
+### **Feature Test Structure**
+```php
+// ✅ DO: Comprehensive feature test
+describe('Post Management', function () {
+    it('allows authenticated users to create posts', function () {
+        // Arrange
+        $user = User::factory()->create();
+        $postData = [
+            'title' => 'Test Post',
+            'content' => 'This is a test post'
+        ];
+        
+        // Act
+        $response = $this->actingAs($user)
+            ->postJson('/api/posts', $postData);
+        
+        // Assert
+        $response->assertStatus(201)
+            ->assertJsonStructure([
+                'data' => ['id', 'title', 'content', 'created_at']
+            ]);
+        
+        $this->assertDatabaseHas('posts', [
+            'title' => 'Test Post',
+            'user_id' => $user->id
+        ]);
+    });
+    
+    it('prevents unauthenticated users from creating posts', function () {
+        $postData = ['title' => 'Test Post', 'content' => 'Test Content'];
+        
+        $response = $this->postJson('/api/posts', $postData);
+        
+        $response->assertStatus(401);
+    });
+});
+```
+
+### **API Testing Patterns**
+```php
+// ✅ DO: Test API responses with proper structure
+it('returns paginated posts list', function () {
+    Post::factory()->count(25)->create();
+    
+    $response = $this->getJson('/api/posts');
+    
+    $response->assertStatus(200)
+        ->assertJsonStructure([
+            'data' => [
+                '*' => ['id', 'title', 'content', 'created_at']
+            ],
+            'links' => ['first', 'last', 'prev', 'next'],
+            'meta' => ['current_page', 'per_page', 'total']
+        ]);
+});
+
+// ✅ DO: Test API validation
+it('validates required fields when creating posts', function () {
+    $user = User::factory()->create();
+    
+    $response = $this->actingAs($user)
+        ->postJson('/api/posts', []);
+    
+    $response->assertStatus(422)
+        ->assertJsonValidationErrors(['title', 'content']);
+});
+```
+
+### **Authentication Testing**
+```php
+// ✅ DO: Test authentication flows
+it('allows users to login with valid credentials', function () {
+    $user = User::factory()->create([
+        'email' => 'test@example.com',
+        'password' => Hash::make('password123')
+    ]);
+    
+    $response = $this->postJson('/api/login', [
+        'email' => 'test@example.com',
+        'password' => 'password123'
+    ]);
+    
+    $response->assertStatus(200)
+        ->assertJsonStructure(['token', 'user']);
+});
+
+it('rejects login with invalid credentials', function () {
+    $response = $this->postJson('/api/login', [
+        'email' => 'test@example.com',
+        'password' => 'wrongpassword'
+    ]);
+    
+    $response->assertStatus(401);
+});
+```
+
+## **Security Testing Standards**
+
+### **Authorization Testing**
+```php
+// ✅ DO: Test authorization policies
+it('prevents users from accessing other users posts', function () {
+    $user1 = User::factory()->create();
+    $user2 = User::factory()->create();
+    $post = Post::factory()->create(['user_id' => $user2->id]);
+    
+    $response = $this->actingAs($user1)
+        ->getJson("/api/posts/{$post->id}");
+    
+    $response->assertStatus(403);
+});
+
+it('allows users to access their own posts', function () {
+    $user = User::factory()->create();
+    $post = Post::factory()->create(['user_id' => $user->id]);
+    
+    $response = $this->actingAs($user)
+        ->getJson("/api/posts/{$post->id}");
+    
+    $response->assertStatus(200);
+});
+```
+
+### **Input Validation Testing**
+```php
+// ✅ DO: Test input validation thoroughly
+it('validates and sanitizes user input', function () {
+    $user = User::factory()->create();
+    
+    $response = $this->actingAs($user)
+        ->postJson('/api/posts', [
+            'title' => '<script>alert("xss")</script>',
+            'content' => 'Normal content'
+        ]);
+    
+    $response->assertStatus(422)
+        ->assertJsonValidationErrors(['title']);
+});
+
+it('prevents mass assignment vulnerabilities', function () {
+    $user = User::factory()->create();
+    
+    $response = $this->actingAs($user)
+        ->postJson('/api/posts', [
+            'title' => 'Test Post',
+            'content' => 'Test Content',
+            'admin' => true, // Should not be assignable
+            'user_id' => 999 // Should not be assignable
+        ]);
+    
+    $response->assertStatus(201);
+    
+    $post = Post::latest()->first();
+    expect($post->admin)->toBeNull();
+    expect($post->user_id)->toBe($user->id);
+});
+```
+
+### **SQL Injection Testing**
+```php
+// ✅ DO: Test for SQL injection vulnerabilities
+it('prevents SQL injection in search queries', function () {
+    $user = User::factory()->create();
+    
+    $maliciousInput = "'; DROP TABLE posts; --";
+    
+    $response = $this->actingAs($user)
+        ->getJson("/api/posts/search?q=" . urlencode($maliciousInput));
+    
+    $response->assertStatus(200);
+    
+    // Verify table still exists
+    $this->assertDatabaseHas('posts', ['id' => 1]);
+});
+```
+
+### **XSS Prevention Testing**
+```php
+// ✅ DO: Test XSS prevention
+it('escapes HTML in user input', function () {
+    $user = User::factory()->create();
+    $post = Post::factory()->create([
+        'title' => '<script>alert("xss")</script>',
+        'content' => 'Normal content'
+    ]);
+    
+    $response = $this->actingAs($user)
+        ->getJson("/api/posts/{$post->id}");
+    
+    $response->assertStatus(200)
+        ->assertJsonMissing(['title' => '<script>alert("xss")</script>']);
+});
+```
+
+### **CSRF Protection Testing**
+```php
+// ✅ DO: Test CSRF protection
+it('requires CSRF token for state-changing requests', function () {
+    $user = User::factory()->create();
+    
+    $response = $this->actingAs($user)
+        ->postJson('/api/posts', [
+            'title' => 'Test Post',
+            'content' => 'Test Content'
+        ], [
+            'X-CSRF-TOKEN' => 'invalid-token'
+        ]);
+    
+    $response->assertStatus(419); // CSRF token mismatch
+});
+```
+
+## **Test Organization and Structure**
+
+### **File Organization**
+```
+tests/
+├── Unit/
+│   ├── Models/
+│   ├── Services/
+│   └── Helpers/
+├── Feature/
+│   ├── Auth/
+│   ├── Posts/
+│   └── Users/
+└── Security/
+    ├── Authorization/
+    ├── InputValidation/
+    └── Vulnerability/
+```
+
+### **Test Naming Conventions**
+```php
+// ✅ DO: Use descriptive test names
+it('allows authenticated users to create posts')
+it('prevents unauthenticated users from accessing admin panel')
+it('validates required fields when creating posts')
+it('prevents SQL injection in search functionality')
+
+// ❌ DON'T: Use vague test names
+it('works')
+it('test 1')
+it('creates post')
+```
+
+### **Test Data Management**
+```php
+// ✅ DO: Use factories for test data
+it('displays user posts on dashboard', function () {
+    $user = User::factory()->create();
+    $posts = Post::factory()->count(3)->create(['user_id' => $user->id]);
+    
+    $response = $this->actingAs($user)->get('/dashboard');
+    
+    $response->assertSee($posts->first()->title);
+});
+
+// ✅ DO: Use sequences for varied test data
+it('displays courses in correct order', function () {
+    $courses = Course::factory()->count(3)->state(new Sequence(
+        ['title' => 'Course A', 'created_at' => now()->subDays(3)],
+        ['title' => 'Course B', 'created_at' => now()->subDays(2)],
+        ['title' => 'Course C', 'created_at' => now()->subDays(1)]
+    ))->create();
+    
+    $response = $this->get('/courses');
+    
+    $response->assertSeeInOrder(['Course C', 'Course B', 'Course A']);
+});
+```
+
+## **Performance Testing**
+
+### **Database Query Testing**
+```php
+// ✅ DO: Test for N+1 query problems
+it('loads posts with users efficiently', function () {
+    Post::factory()->count(10)->create();
+    
+    $this->assertDatabaseQueryCount(2, function () {
+        $response = $this->get('/posts');
+        $response->assertStatus(200);
+    });
+});
+
+// ✅ DO: Test query optimization
+it('uses database indexes for sorting', function () {
+    $startTime = microtime(true);
+    
+    $response = $this->get('/posts?sort=title');
+    
+    $endTime = microtime(true);
+    $executionTime = $endTime - $startTime;
+    
+    expect($executionTime)->toBeLessThan(0.1); // Should be fast with index
+});
+```
+
+## **Test Configuration and Environment**
+
+### **Test Database Setup**
+```php
+// phpunit.xml
+<env name="DB_CONNECTION" value="sqlite"/>
+<env name="DB_DATABASE" value=":memory:"/>
+<env name="APP_ENV" value="testing"/>
+<env name="APP_DEBUG" value="false"/>
+```
+
+### **Test Traits and Helpers**
+```php
+// ✅ DO: Use appropriate test traits
+uses(RefreshDatabase::class);
+uses(WithFaker::class);
+
+// ✅ DO: Create custom test helpers
+function actingAsUser(array $attributes = []): User
+{
+    return User::factory()->create($attributes);
+}
+
+function createPostForUser(User $user, array $attributes = []): Post
+{
+    return Post::factory()->create(array_merge([
+        'user_id' => $user->id
+    ], $attributes));
+}
+```
+
+## **Security Testing Checklist**
+
+### **Authentication Security**
+- [ ] Test login with valid credentials
+- [ ] Test login with invalid credentials
+- [ ] Test password requirements
+- [ ] Test account lockout after failed attempts
+- [ ] Test session management
+- [ ] Test logout functionality
+
+### **Authorization Security**
+- [ ] Test access control for protected resources
+- [ ] Test role-based permissions
+- [ ] Test resource ownership validation
+- [ ] Test admin-only functionality
+- [ ] Test API endpoint authorization
+
+### **Input Validation Security**
+- [ ] Test XSS prevention
+- [ ] Test SQL injection prevention
+- [ ] Test CSRF protection
+- [ ] Test file upload security
+- [ ] Test mass assignment protection
+- [ ] Test input length limits
+- [ ] Test data type validation
+
+### **Data Security**
+- [ ] Test sensitive data exposure
+- [ ] Test API response filtering
+- [ ] Test database query security
+- [ ] Test file access permissions
+- [ ] Test encryption/decryption
+
+## **Test Maintenance and Best Practices**
+
+### **Keep Tests Simple and Focused**
+```php
+// ✅ DO: One assertion per test when possible
+it('validates email format', function () {
+    $response = $this->postJson('/api/users', [
+        'email' => 'invalid-email'
+    ]);
+    
+    $response->assertJsonValidationErrors(['email']);
+});
+
+// ❌ DON'T: Multiple unrelated assertions
+it('validates user registration', function () {
+    // Email validation
+    $response = $this->postJson('/api/users', ['email' => 'invalid']);
+    $response->assertJsonValidationErrors(['email']);
+    
+    // Password validation
+    $response = $this->postJson('/api/users', ['password' => '123']);
+    $response->assertJsonValidationErrors(['password']);
+    
+    // Name validation
+    $response = $this->postJson('/api/users', ['name' => '']);
+    $response->assertJsonValidationErrors(['name']);
+});
+```
+
+### **Test Documentation**
+```php
+// ✅ DO: Document complex test scenarios
+/**
+ * Test that verifies the complete user registration flow
+ * including email verification and welcome email sending
+ */
+it('completes user registration with email verification', function () {
+    // Test implementation
+});
+```
+
+### **Regular Test Maintenance**
+- **Review tests regularly** for relevance and accuracy
+- **Update tests** when requirements change
+- **Remove obsolete tests** that no longer serve a purpose
+- **Refactor tests** to improve readability and maintainability
+- **Monitor test performance** and optimize slow tests
+
+---
+
+**Remember**: Testing is not just about finding bugs—it's about building confidence in your code, documenting expected behavior, and creating a safety net for future changes. Good tests are an investment in your application's long-term maintainability and reliability.

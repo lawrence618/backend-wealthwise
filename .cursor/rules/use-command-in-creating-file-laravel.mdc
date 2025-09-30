@@ -1,0 +1,164 @@
+---
+description: Use Laravel Artisan commands for creating files instead of manual creation
+globs: ["**/*.php", "**/*.blade.php", "**/migrations/*.php", "**/factories/*.php", "**/seeders/*.php"]
+alwaysApply: true
+---
+
+# Use Laravel Artisan Commands for File Creation
+
+## **CRITICAL RULE**: Always use `php artisan make:` commands instead of manually creating Laravel files
+
+### Why Use Artisan Commands?
+
+- **Laravel Best Practices**: Artisan commands follow Laravel conventions and generate boilerplate code
+- **Proper Structure**: Generated files include correct namespaces, imports, and basic structure
+- **Time Saving**: Reduces manual work and ensures consistency
+- **Framework Integration**: Generated files are properly integrated with Laravel's architecture
+
+### Common Artisan Commands
+
+#### Models & Database
+```bash
+# Create a model with migration and factory
+php artisan make:model ModelName -m -f
+
+# Create a model with migration, factory, and seeder
+php artisan make:model ModelName -m -f -s
+
+# Create migration only
+php artisan make:migration create_table_name
+
+# Create factory only
+php artisan make:factory ModelNameFactory
+
+# Create seeder only
+php artisan make:seeder ModelNameSeeder
+```
+
+#### Controllers
+```bash
+# Create a basic controller
+php artisan make:controller ControllerName
+
+# Create a resource controller (with CRUD methods)
+php artisan make:controller ControllerName --resource
+
+# Create an API resource controller
+php artisan make:controller ControllerName --api
+
+# Create a controller with model binding
+php artisan make:controller ControllerName --model=ModelName
+```
+
+#### Requests & Middleware
+```bash
+# Create a form request for validation
+php artisan make:request StoreModelNameRequest
+
+# Create middleware
+php artisan make:middleware MiddlewareName
+```
+
+#### Other Components
+```bash
+# Create a job
+php artisan make:job JobName
+
+# Create an event
+php artisan make:event EventName
+
+# Create a listener
+php artisan make:listener ListenerName
+
+# Create a notification
+php artisan make:notification NotificationName
+
+# Create a mail class
+php artisan make:mail MailClassName
+
+# Create a policy
+php artisan make:policy PolicyName
+
+# Create a provider
+php artisan make:provider ProviderName
+```
+
+### Workflow for File Creation
+
+1. **Always start with Artisan**: Use `php artisan make:` commands first
+2. **Check available options**: Use `php artisan make:model --help` to see all available options
+3. **Use appropriate flags**: Add `-m` for migration, `-f` for factory, `-s` for seeder as needed
+4. **Modify generated files**: After generation, customize the files as needed
+5. **Run migrations**: After creating models with migrations, run `php artisan migrate`
+
+### Examples
+
+#### Creating a User Profile Feature
+```bash
+# 1. Create the model with migration and factory
+php artisan make:model UserProfile -m -f
+
+# 2. Create the controller
+php artisan make:controller UserProfileController --resource --model=UserProfile
+
+# 3. Create form requests for validation
+php artisan make:request StoreUserProfileRequest
+php artisan make:request UpdateUserProfileRequest
+
+# 4. Create a policy
+php artisan make:policy UserProfilePolicy --model=UserProfile
+```
+
+#### Creating an API Endpoint
+```bash
+# 1. Create model with migration
+php artisan make:model Product -m -f
+
+# 2. Create API controller
+php artisan make:controller Api/ProductController --api --model=Product
+
+# 3. Create API resource for data transformation
+php artisan make:resource ProductResource
+```
+
+### **NEVER** Manually Create These Files
+
+- ❌ Models (use `make:model`)
+- ❌ Controllers (use `make:controller`)
+- ❌ Migrations (use `make:migration`)
+- ❌ Factories (use `make:factory`)
+- ❌ Seeders (use `make:seeder`)
+- ❌ Requests (use `make:request`)
+- ❌ Middleware (use `make:middleware`)
+- ❌ Jobs (use `make:job`)
+- ❌ Events (use `make:event`)
+- ❌ Listeners (use `make:listener`)
+
+### Exception: When Manual Creation is Acceptable
+
+- ✅ Blade view files (templates)
+- ✅ Configuration files (when extending Laravel config)
+- ✅ Custom service classes (not following Laravel conventions)
+- ✅ Helper files
+- ✅ Custom artisan commands (use `make:command` first, then modify)
+
+### Best Practices
+
+1. **Always use the `--no-interaction` flag** when running commands programmatically
+2. **Check the generated files** after creation to ensure they meet requirements
+3. **Use descriptive names** that follow Laravel naming conventions
+4. **Group related files** using namespaces (e.g., `Api/`, `Admin/`)
+5. **Run `php artisan list`** to see all available commands
+6. **Use `php artisan make:command --help`** to see available options for any command
+
+### Integration with Development Workflow
+
+When creating files for the Zenith project:
+
+1. **Backend Services**: Use `make:model` for data models (Asset, PriceTick, User)
+2. **API Controllers**: Use `make:controller --api` for REST endpoints
+3. **WebSocket Events**: Use `make:event` and `make:listener` for real-time features
+4. **Jobs**: Use `make:job` for background processing of market data
+5. **Requests**: Use `make:request` for validation of API endpoints
+
+This approach ensures consistency, follows Laravel best practices, and leverages the full power of the Laravel framework.

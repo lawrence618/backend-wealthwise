@@ -1,0 +1,231 @@
+---
+description: Comprehensive Laravel file and folder structure based on best practices from Laravel documentation
+globs: app/**/*.php, config/**/*.php, database/**/*.php, resources/**/*.php, routes/**/*.php, tests/**/*.php
+alwaysApply: true
+---
+
+# Laravel File & Folder Structure Best Practices
+
+This rule defines the recommended file and folder structure for Laravel applications based on industry best practices, modular architecture, and defensive programming principles.
+
+## **Core Application Structure**
+
+### **App Directory (`app/`)**
+```
+app/
+├── Console/
+│   ├── Commands/           # Custom Artisan commands
+│   └── Kernel.php          # Console kernel
+├── Exceptions/
+│   └── Handler.php         # Global exception handler
+├── Http/
+│   ├── Controllers/        # API and Web controllers
+│   │   ├── Api/           # API-specific controllers
+│   │   └── Web/           # Web-specific controllers
+│   ├── Middleware/         # Custom middleware
+│   ├── Requests/          # Form request validation
+│   │   ├── Api/           # API request validation
+│   │   └── Web/           # Web request validation
+│   └── Resources/         # API resources
+│       └── Api/           # API resource transformers
+├── Models/
+│   ├── Traits/            # Reusable model traits
+│   └── [ModelName].php    # Eloquent models
+├── Providers/
+│   ├── AppServiceProvider.php
+│   ├── AuthServiceProvider.php
+│   ├── EventServiceProvider.php
+│   └── RouteServiceProvider.php
+├── Services/              # Business logic services
+│   ├── Contracts/         # Service interfaces
+│   └── [ServiceName].php  # Service implementations
+├── Repositories/          # Data access layer
+│   ├── Contracts/         # Repository interfaces
+│   └── [RepositoryName].php
+├── Events/               # Event classes
+├── Listeners/            # Event listeners
+├── Jobs/                 # Queue jobs
+├── Mail/                 # Mailable classes
+├── Notifications/        # Notification classes
+├── Policies/             # Authorization policies
+├── Rules/                # Custom validation rules
+├── Traits/               # Reusable traits
+├── ValueObjects/         # Value objects for type safety
+└── Helpers/              # Helper functions and classes
+```
+
+### **Modular Architecture (Optional)**
+For larger applications, consider a modular structure:
+```
+modules/
+├── [ModuleName]/
+│   ├── Models/
+│   ├── Http/
+│   │   ├── Controllers/
+│   │   ├── Middleware/
+│   │   └── Requests/
+│   ├── Services/
+│   ├── Repositories/
+│   ├── Events/
+│   ├── Listeners/
+│   ├── Jobs/
+│   ├── Policies/
+│   ├── Rules/
+│   └── Tests/
+```
+
+## **Configuration Structure (`config/`)**
+```
+config/
+├── app.php               # Application configuration
+├── auth.php              # Authentication configuration
+├── cache.php             # Cache configuration
+├── cors.php              # CORS configuration
+├── database.php          # Database configuration
+├── filesystems.php       # File system configuration
+├── logging.php           # Logging configuration
+├── mail.php              # Mail configuration
+├── queue.php             # Queue configuration
+├── services.php          # Third-party services
+├── session.php           # Session configuration
+└── [custom].php          # Custom configuration files
+```
+
+## **Database Structure (`database/`)**
+```
+database/
+├── factories/            # Model factories
+│   └── [ModelName]Factory.php
+├── migrations/           # Database migrations
+│   └── [timestamp]_[description].php
+├── seeders/              # Database seeders
+│   ├── DatabaseSeeder.php
+│   └── [ModelName]Seeder.php
+└── database.sqlite       # SQLite database (development)
+```
+
+## **Resources Structure (`resources/`)**
+```
+resources/
+├── css/
+│   └── app.css          # Main stylesheet
+├── js/
+│   ├── app.js           # Main JavaScript file
+│   └── components/      # Vue/React components
+├── views/
+│   ├── components/      # Blade components
+│   ├── layouts/         # Layout templates
+│   ├── partials/        # Reusable partials
+│   ├── auth/            # Authentication views
+│   ├── dashboard.blade.php
+│   └── welcome.blade.php
+└── lang/                # Language files
+    └── en/
+        ├── auth.php
+        ├── validation.php
+        └── messages.php
+```
+
+## **Routes Structure (`routes/`)**
+```
+routes/
+├── api.php              # API routes
+├── web.php              # Web routes
+├── auth.php             # Authentication routes
+├── console.php          # Console commands
+└── channels.php         # Broadcasting channels
+```
+
+## **Tests Structure (`tests/`)**
+```
+tests/
+├── Feature/             # Feature tests
+│   ├── Auth/            # Authentication tests
+│   ├── Api/             # API endpoint tests
+│   └── [FeatureName]/   # Feature-specific tests
+├── Unit/                # Unit tests
+│   ├── Models/          # Model tests
+│   ├── Services/        # Service tests
+│   └── [ClassName]/     # Class-specific tests
+├── Pest.php             # Pest configuration
+└── TestCase.php         # Base test case
+```
+
+## **Storage Structure (`storage/`)**
+```
+storage/
+├── app/
+│   ├── public/          # Publicly accessible files
+│   └── private/         # Private files
+├── framework/
+│   ├── cache/           # Application cache
+│   ├── sessions/        # Session files
+│   ├── testing/         # Testing files
+│   └── views/           # Compiled views
+└── logs/                # Application logs
+    └── laravel.log
+```
+
+## **Key Principles & Guidelines**
+
+### **✅ DO: Follow These Patterns**
+
+- **Single Responsibility**: Each class should have one reason to change
+- **Interface Segregation**: Create small, specific interfaces
+- **Dependency Injection**: Use constructor injection for dependencies
+- **Strict Typing**: Use `declare(strict_types=1);` in all PHP files
+- **Guard Clauses**: Use early returns to avoid deep nesting
+- **Value Objects**: Create immutable value objects for type safety
+- **Repository Pattern**: Abstract data access behind interfaces
+- **Service Layer**: Keep business logic in dedicated service classes
+- **Form Requests**: Use dedicated request classes for validation
+- **API Resources**: Transform data consistently for API responses
+
+### **❌ DON'T: Avoid These Anti-patterns**
+
+- **Fat Controllers**: Don't put business logic in controllers
+- **Fat Models**: Don't put too much logic in Eloquent models
+- **Global State**: Avoid global variables and static methods
+- **Type Coercion**: Don't rely on PHP's automatic type conversion
+- **Deep Nesting**: Avoid deeply nested conditionals
+- **Tight Coupling**: Don't create direct dependencies between modules
+- **Missing Authorization**: Always check permissions before actions
+- **Debug in Production**: Never enable debug mode in production
+- **Hardcoded Values**: Use configuration files for environment-specific values
+
+### **Security Considerations**
+
+- **Authorization Gates**: Implement proper authorization checks
+- **Input Validation**: Validate all user inputs with form requests
+- **SQL Injection**: Use Eloquent ORM or parameterized queries
+- **XSS Protection**: Escape output and use CSRF tokens
+- **Environment Security**: Never expose debug information in production
+- **Session Security**: Use secure session configuration
+- **File Uploads**: Validate and sanitize file uploads
+
+### **Performance Considerations**
+
+- **Eager Loading**: Use `with()` to prevent N+1 queries
+- **Database Indexing**: Add indexes for frequently queried columns
+- **Query Optimization**: Monitor query performance with Laravel Debugbar
+- **Caching**: Implement appropriate caching strategies
+- **Queue Jobs**: Use queues for time-consuming tasks
+- **Memory Management**: Monitor memory usage and model loading
+
+### **Testing Structure**
+
+- **Feature Tests**: Test complete user workflows
+- **Unit Tests**: Test individual classes and methods
+- **Integration Tests**: Test component interactions
+- **API Tests**: Test API endpoints thoroughly
+- **Database Tests**: Use database transactions for test isolation
+
+### **Modular Architecture Benefits**
+
+- **Low Coupling**: Modules should be independent
+- **High Cohesion**: Related functionality grouped together
+- **Clear Boundaries**: Well-defined interfaces between modules
+- **Team Scalability**: Different teams can work on different modules
+- **Maintainability**: Easier to understand and modify
+
+This structure promotes maintainable, scalable, and secure Laravel applications while following industry best practices and defensive programming principles.

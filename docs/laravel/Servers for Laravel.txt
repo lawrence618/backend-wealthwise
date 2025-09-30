@@ -1,0 +1,1636 @@
+﻿Components of a Virtual Server
+Laravel simplifies web application development through conventions and abstractions, enabling developers to build quickly. Once your application is nearly complete, it's time to consider hosting it to make it accessible to the world.
+
+
+This course focuses on setting up and preparing a virtual private server (VPS) to run your Laravel application, including installing necessary services and libraries such as MySQL, Redis, Nginx, and Supervisor. We'll also cover security best practices to protect your server from unauthorized access.
+
+
+## What is a Server?
+
+
+Servers are often depicted in movies as racks of computers with blinking lights in data centers. Fortunately, in 2023, you don't need to manage physical servers yourself. Instead, cloud computing providers like AWS, DigitalOcean, Linode, and Google Cloud manage the hardware, allowing you to focus on software.
+
+
+These providers offer abstraction layers that let you use physical servers without dealing with the hardware directly.
+
+
+## Virtual Private Server (VPS)
+
+
+A VPS is a virtualized server that runs on a physical machine but behaves like a dedicated server. You get a portion of the physical server's hardware—memory, CPU, and disk storage—to use as your own.
+
+
+- **Memory**: Used for quick access to resources and data, including your Laravel application.
+- **CPU**: Performs computations, such as running validation rules.
+- **Disk Storage**: Stores files used by software on the VPS.
+
+
+## Operating System
+
+
+To interact with your VPS, you install an operating system. Ubuntu is a popular choice for Laravel applications due to its open-source nature and extensive library support.
+
+
+## Installing Software on VPS
+
+
+With the OS installed, you can use package managers like APT (Advanced Packaging Tool) on Ubuntu to install software required by Laravel.
+
+
+## Networking Basics
+
+
+For clients on the internet to reach your VPS, it needs an IP address (IPv4 or IPv6). Servers expose ports that clients connect to for various services:
+
+
+- Port 80: HTTP
+- Port 443: HTTPS (secure HTTP)
+- Port 22: SSH (for secure shell access)
+
+
+You will configure your server to listen on these ports so clients can connect.
+
+
+## Security: Firewalls
+
+
+To protect your server, you can configure firewalls that restrict access to ports based on rules you define, preventing unauthorized connections.
+
+
+---
+
+
+In the next lesson, we'll create a VPS on Amazon Web Services and configure its firewall settings.
+
+
+
+
+Provisioning Servers on AWS
+The first step is to create a VPC (Virtual Private Cloud). In this course, we'll use Amazon Web Services (AWS) as the cloud provider, but you can use any provider you prefer. If you're new to AWS, the Laracasts course *AWS Fundamentals* is highly recommended to get started quickly.
+
+
+### Setting Up the Network on AWS
+
+
+We'll build a network with one public subnet and a security group (AWS's term for a firewall). To speed up resource creation, we'll use CloudFormation.
+
+
+Start by creating a JSON file for the CloudFormation stack. Inside it, define a `Resources` object and add the following:
+
+
+- **VPC**: Define a CIDR block (IP address range), enable DNS support and hostnames so instances get DNS names.
+- **Internet Gateway**: Allows instances in the VPC to access the public internet.
+- **Internet Gateway Attachment**: Attaches the Internet Gateway to the VPC.
+- **Public Subnet**: Specify availability zone, CIDR block, and set `MapPublicIpOnLaunch` to true so instances get public IPs.
+- **Public Route Table**: Attach it to the VPC.
+- **Default Public Route**: Routes all traffic to the Internet Gateway.
+- **Route Table Association**: Associates the route table with the public subnet.
+- **Security Group**: Acts as a firewall; allow TCP traffic on port 22 (SSH) from anywhere.
+
+
+If you find this confusing, check out the *AWS Fundamentals* course on Laracasts. Other cloud providers may handle networking and firewall configurations differently or automatically.
+
+
+### Creating the CloudFormation Stack
+
+
+In the AWS Console, navigate to CloudFormation, create a new stack, upload your JSON template, and name the stack (e.g., `Laracasts`). Proceed through the prompts to create the stack.
+
+
+Refresh the stack status until all resources are created successfully.
+
+
+### Adding an EC2 Instance
+
+
+Next, update the CloudFormation template to add an EC2 instance resource:
+
+
+- Use an Ubuntu 22.04 AMI.
+- Choose a T2 micro instance (1 CPU, 1GB RAM).
+- Attach a key pair (e.g., `Laracasts EC2`) for SSH access.
+- Specify subnet and security group.
+
+
+Deploy the updated stack using the AWS CLI:
+
+
+```bash
+aws cloudformation deploy --stack-name Laracasts --template-file stack.json
+```
+
+
+This will update the stack and add the EC2 instance.
+
+
+### Connecting to the EC2 Instance
+
+
+Once the stack update completes, find the public IP of the instance in the AWS Console.
+
+
+SSH into the instance using:
+
+
+```bash
+ssh -i path/to/LaracastsEC2.pem ubuntu@<public-ip-address>
+```
+
+
+You are now connected to the Ubuntu 22.04 server as the `ubuntu` user.
+
+
+### Next Steps
+
+
+With the server running, the next lesson will cover installing the software needed to run Laravel applications on this instance.
+
+
+See you then!
+
+
+
+
+Installing PHP & Nginx
+To run our Laravel application on the VPS, we need to install several pieces of software.
+
+
+First, PHP is required to interpret our PHP scripts into executable code for the server. Alongside PHP, we need Composer to manage and install our application dependencies.
+
+
+To allow clients on the web to access our Laravel application, the server must listen on ports 80 (HTTP) and 443 (HTTPS). For this, we install a web server software—**Nginx**—which efficiently handles incoming web requests and forwards them to the PHP interpreter.
+
+
+PHP alone interprets scripts but does not handle web requests. Nginx acts as the front-facing server, receiving requests and passing them to PHP. To connect Nginx and PHP efficiently, we use **PHP-FPM** (FastCGI Process Manager), which manages a pool of PHP processes to handle requests concurrently.
+
+
+The request flow is:
+
+
+- Client sends request to Nginx.
+- Nginx forwards request to PHP-FPM.
+- PHP-FPM runs Laravel application code.
+- Response flows back through PHP-FPM to Nginx.
+- Nginx sends response to client.
+
+
+### Installing Software on the VPS
+
+
+1. SSH into the VPS using the server's public IP and your private key:
+
+
+```bash
+ssh -i laracasts-ec2.pem ubuntu@your-vps-ip
+```
+
+
+2. Update package lists with superuser privileges:
+
+
+```bash
+sudo apt update
+```
+
+
+3. Install Nginx, PHP 8.1, and PHP-FPM:
+
+
+```bash
+sudo apt install nginx php8.1 php8.1-fpm
+```
+
+
+4. Verify Nginx is running by visiting the VPS IP in a browser. If nothing loads, ensure the security group allows inbound traffic on ports 80 and 443.
+
+
+5. Update the security group rules to allow HTTP (port 80) and HTTPS (port 443) traffic.
+
+
+6. Restart the connection and verify Nginx's default welcome page loads.
+
+
+### Installing Composer and Dependencies
+
+
+1. Install required PHP extensions and utilities:
+
+
+```bash
+sudo apt install zip unzip php8.1-zip php8.1-curl php8.1-xml
+```
+
+
+2. Install Composer by downloading the installer and moving it to a global location:
+
+
+```bash
+php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
+php composer-setup.php
+sudo mv composer.phar /usr/local/bin/composer
+```
+
+
+3. Verify Composer installation:
+
+
+```bash
+composer --version
+```
+
+
+Now, the VPS has all necessary software to install and run the Laravel application.
+
+
+In the next lesson, we'll proceed with installing the Laravel app itself.
+
+
+
+
+
+
+
+
+
+
+
+
+Installing the Laravel App
+Now that we have Nginx, PHP, PHP-FPM, and Composer installed, it's time to pull our Laravel application from GitHub, install it on the server, and configure Nginx to serve it.
+
+
+## Setting Up SSH Access for Deployment
+
+
+First, generate an SSH key pair on the server:
+
+
+```bash
+ssh-keygen -t rsa -b 4096 -f ~/.ssh/id_rsa
+```
+
+
+Leave the passphrase blank for automated access.
+
+
+Display the public key:
+
+
+```bash
+cat ~/.ssh/id_rsa.pub
+```
+
+
+Copy the public key and add it as a deployment key in your GitHub repository settings under **Deploy keys**.
+
+
+## Preparing the Server Directory
+
+
+By default, Nginx serves files from `/var/www`, which is owned by root. To avoid using `sudo` for file operations, change the ownership to your user (e.g., `opento`):
+
+
+```bash
+sudo chown -R opento:opento /var/www
+```
+
+
+## Cloning the Repository and Installing Dependencies
+
+
+Navigate to `/var/www` and clone your repository:
+
+
+```bash
+cd /var/www
+git clone git@github.com:yourusername/yourrepo.git
+```
+
+
+Install Composer dependencies:
+
+
+```bash
+cd yourrepo
+composer install
+```
+
+
+## Setting Up Environment and Application Key
+
+
+Copy the example environment file and generate the application key:
+
+
+```bash
+cp .env.example .env
+php artisan key:generate
+```
+
+
+Edit `.env` as needed for your server configuration.
+
+
+## Configuring Nginx
+
+
+Change ownership of `/var/www` to the `www-data` user and group, which Nginx and PHP-FPM use:
+
+
+```bash
+sudo chown -R www-data:www-data /var/www
+```
+
+
+Create a new Nginx site configuration file, e.g., `/etc/nginx/sites-available/laracast`:
+
+
+```nginx
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+
+
+    root /var/www/laracast/public;
+    index index.php index.html index.htm;
+
+
+    server_name _;
+
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+
+    location ~ \.php$ {
+        include snippets/fastcgi-php.conf;
+        fastcgi_pass unix:/var/run/php/php8.1-fpm.sock;
+    }
+}
+```
+
+
+Enable the site by creating a symbolic link:
+
+
+```bash
+sudo ln -s /etc/nginx/sites-available/laracast /etc/nginx/sites-enabled/
+```
+
+
+Remove the default site to avoid conflicts:
+
+
+```bash
+sudo rm /etc/nginx/sites-available/default
+sudo rm /etc/nginx/sites-enabled/default
+```
+
+
+Reload Nginx to apply changes:
+
+
+```bash
+sudo systemctl reload nginx
+```
+
+
+## Why Change Ownership to www-data?
+
+
+- Nginx uses the `www-data` user to serve files.
+- PHP-FPM runs PHP code as `www-data`.
+- Laravel needs write access to cache and log directories.
+- Assigning ownership to `www-data` ensures both Nginx and PHP-FPM can access and write necessary files.
+
+
+## Summary
+
+
+- Generated SSH keys and added deployment key to GitHub.
+- Cloned the Laravel repo and installed dependencies.
+- Set up `.env` and generated application key.
+- Changed ownership of `/var/www` to `www-data`.
+- Configured Nginx to serve the Laravel app.
+- Removed default site and enabled new site configuration.
+- Reloaded Nginx to apply changes.
+
+
+Next, we'll explore how to securely run multiple applications on the same server.
+
+
+
+
+Isolating Apps
+Our Laravel application is currently running on a VPS with Nginx as the web server and PHP-FPM managing a pool of PHP processes to handle requests from Nginx. The application files are owned by the Ubuntu user `www-data`, which both Nginx and PHP-FPM use to read and write files.
+
+
+While this setup works for quick deployments or development environments, there are some important considerations:
+
+
+- When deploying via Git pull on the server, the deployment is done using the Ubuntu user. Since the application directory belongs to `www-data`, the Ubuntu user won't have permission to pull from the repository.
+- Running multiple sites on the server all using the same `www-data` user is risky. If one site is compromised, an attacker could access files of all other sites.
+
+
+To address this, we will create a dedicated user for each site, allow that user to pull from the Git repository, and restrict its access to only the site it owns.
+
+
+---
+
+
+## Creating a Dedicated User and Moving Application Files
+
+
+SSH into the server and create a new user:
+
+
+```bash
+sudo adduser laracasts
+```
+
+
+Provide and confirm the password, then leave other details blank.
+
+
+Move the application files from the default `/var/www` directory to the new user's home directory:
+
+
+```bash
+sudo mv /var/www /home/laracasts/www
+```
+
+
+Check the home directory contents:
+
+
+```bash
+ls /home
+```
+
+
+You will see directories for `laracasts` and `ubuntu`. Trying to access `/home/laracasts` as the Ubuntu user will result in a permission denied error.
+
+
+Switch to the `laracasts` user session:
+
+
+```bash
+su laracasts
+```
+
+
+Enter the password when prompted.
+
+
+Now you can access `/home/laracasts/www`. However, the `www` directory still belongs to the `www-data` user and group.
+
+
+---
+
+
+## Changing Ownership of Application Files
+
+
+Exit the `laracasts` session:
+
+
+```bash
+exit
+```
+
+
+Change ownership of the application files to the `laracasts` user and group:
+
+
+```bash
+sudo chown -R laracasts:laracasts /home/laracasts/www
+```
+
+
+Verify permissions on the home directories. Owners can read, write, and execute; group members can read and execute; others have no permissions.
+
+
+---
+
+
+## Adjusting Permissions for Nginx and PHP-FPM
+
+
+Since Nginx and PHP-FPM run as `www-data`, they currently cannot access files owned by `laracasts`.
+
+
+Add the `www-data` user to the `laracasts` group so it can read files:
+
+
+```bash
+sudo usermod -a -G laracasts www-data
+```
+
+
+Change the PHP-FPM pool configuration to run as the `laracasts` user instead of `www-data`:
+
+
+```bash
+sudo nano /etc/php/8.1/fpm/pool.d/www.conf
+```
+
+
+- Change the pool name from `www` to `laracasts`.
+- Set `user = laracasts`
+- Set `group = laracasts`
+- Set `listen.owner = laracasts`
+- Set `listen.group = laracasts`
+
+
+This ensures PHP-FPM reads and writes files as `laracasts` and owns the socket file used to communicate with Nginx.
+
+
+---
+
+
+## Updating Nginx Configuration
+
+
+Edit the Nginx site configuration:
+
+
+```bash
+sudo nano /etc/nginx/sites-available/laracasts
+```
+
+
+Update the root directory to:
+
+
+```
+/home/laracasts/www/public
+```
+
+
+Reload Nginx and restart PHP-FPM to apply changes:
+
+
+```bash
+sudo service nginx reload
+sudo service php8.1-fpm restart
+```
+
+
+Visit the site in the browser to confirm it is running.
+
+
+---
+
+
+## Allowing the New User to Pull from GitHub
+
+
+To enable the `laracasts` user to pull from the GitHub repository, move the SSH keys generated for the Ubuntu user to the `laracasts` user:
+
+
+```bash
+mkdir /home/laracasts/.ssh
+sudo mv /home/ubuntu/.ssh/id_rsa.pub /home/laracasts/.ssh/id_rsa.pub
+sudo mv /home/ubuntu/.ssh/id_rsa /home/laracasts/.ssh/id_rsa
+sudo chown -R laracasts:laracasts /home/laracasts/.ssh
+sudo chmod 700 /home/laracasts/.ssh
+```
+
+
+Switch to the `laracasts` user:
+
+
+```bash
+sudo su laracasts
+```
+
+
+Navigate to the application directory and pull from GitHub:
+
+
+```bash
+cd /home/laracasts/www
+git pull origin main
+```
+
+
+Confirm adding `github.com` as a non-trusted host if prompted.
+
+
+---
+
+
+Now the site is isolated within a directory owned by the dedicated `laracasts` user. Nginx and PHP-FPM can access the files as needed. The `laracasts` user can communicate with GitHub to deploy changes.
+
+
+That's it for this lesson. See you in the next one.
+
+
+
+
+Install and Secure MySQL 8
+Most Laravel applications need to communicate with a database to store, retrieve, and work on data. In this lesson, we'll cover how to install MySQL 8 on your VPS and connect to it from both the Laravel application and your local machine.
+
+
+### Installing MySQL Server
+
+
+Log into your VPS as the Ubuntu user and install MySQL server using apt:
+
+
+```bash
+sudo apt install mysql-server
+```
+
+
+After installation, verify it completed successfully.
+
+
+### Configuring MySQL Root User Authentication
+
+
+By default, the MySQL 8 root user does not allow password authentication. To change this, log into MySQL as root:
+
+
+```bash
+sudo mysql
+```
+
+
+Then run:
+
+
+```sql
+ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '12345678';
+```
+
+
+(Note: Use a strong password in production.)
+
+
+Exit MySQL and run the secure installation script:
+
+
+```bash
+sudo mysql_secure_installation
+```
+
+
+During this process:
+
+
+- You can choose whether to install the password validation plugin (recommended yes).
+- Choose whether to reset the root password (choose no if already set).
+- Remove anonymous users (recommended yes).
+- Disallow remote root login (recommended yes).
+- Remove the test database (recommended yes).
+- Reload privilege tables (choose yes).
+
+
+### Creating Database and User for Laravel
+
+
+Log back into MySQL as root:
+
+
+```bash
+mysql -u root -p
+```
+
+
+Create a database for your Laravel app:
+
+
+```sql
+CREATE DATABASE laracasts CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+
+
+Create a dedicated MySQL user and grant privileges:
+
+
+```sql
+CREATE USER 'laracasts'@'localhost' IDENTIFIED BY '12345678';
+GRANT ALL PRIVILEGES ON laracasts.* TO 'laracasts'@'localhost';
+FLUSH PRIVILEGES;
+EXIT;
+```
+
+
+### Installing PHP MySQL Extension
+
+
+Install the PHP MySQL extension so Laravel can connect to MySQL:
+
+
+```bash
+sudo apt install php8.1-mysql
+```
+
+
+### Configuring Laravel Environment
+
+
+Switch to your Laravel system user, navigate to your project directory, and update the `.env` file with the database credentials:
+
+
+```
+DB_USERNAME=laracasts
+DB_PASSWORD=12345678
+```
+
+
+Run migrations to verify the connection:
+
+
+```bash
+php artisan migrate
+```
+
+
+If successful, Laravel connected to MySQL and created the database schema.
+
+
+### Connecting from Local Machine
+
+
+Use a database client (e.g., SQL Ace) with SSH tunneling to connect to your MySQL server:
+
+
+- Set MySQL host to `localhost`
+- Use the MySQL username and password (`laracasts` / `12345678`)
+- Configure SSH host, user (`ubuntu`), and identity file (private key)
+
+
+Once connected, you can inspect the database schema and tables.
+
+
+---
+
+
+This setup ensures each Laravel app uses a dedicated MySQL user with limited privileges, enhancing security. The root MySQL user is password protected and remote connections are disabled, suitable for production environments.
+
+
+That's it for this lesson. See you in the next one.
+
+
+
+
+Task Scheduling
+Now that the web component of our Laravel application is running and communicating with the database, it's time to look into another important entry point: the scheduler component.
+
+
+This component exposes an Artisan command that needs to be executed every minute. When it runs, it executes any scheduled commands registered in the Laravel application console kernel.
+
+
+To ensure that the Artisan command is invoked every minute, we rely on the cron daemon, which comes by default in every Ubuntu installation. It's likely present on your server, whether or not you're using AWS.
+
+
+## Understanding Cron on Ubuntu
+
+
+On every Ubuntu machine, there is a system-wide cron configuration file located at `/etc/crontab`. You can view this file with:
+
+
+```bash
+nano /etc/crontab
+```
+
+
+The first directive in this file specifies the shell that cron will use to execute commands, typically set to the original Bourne shell at `/bin/sh`.
+
+
+There are four cron jobs defined by default. Each job has:
+
+
+- A cron expression defining when the job runs.
+- The system user to run the command.
+- The command itself.
+
+
+These jobs perform regular system-wide maintenance and should not be modified. For example:
+
+
+- One job runs at the 17th minute of every hour.
+- Another runs at 6:25 AM every day.
+- Another runs at 6:47 AM on Sundays (Sunday is indicated by number 7).
+- The last runs at 6:52 AM on the first day of every month.
+
+
+To understand a cron expression easily, you can copy it and visit [crontab.guru](https://crontab.guru), which translates the expression into plain English.
+
+
+## Setting Up Laravel Scheduler with Cron
+
+
+Since Laravel applications are isolated under different system users, it's best to isolate their cron configurations as well. For each Laravel application, use a separate cron configuration file.
+
+
+To edit the system user-specific cron file, use the `crontab` command.
+
+
+First, switch to the Laravel application's system user:
+
+
+```bash
+sudo su laracast
+```
+
+
+Then edit the user's crontab:
+
+
+```bash
+crontab -e
+```
+
+
+If there is no crontab file for the user, the system will prompt you to select an editor. Choose your preferred editor (e.g., nano).
+
+
+Scroll to the bottom and add the following cron job to run every minute:
+
+
+```cron
+* * * * * php8.1 /path/to/artisan schedule:run >> /home/laracast/www/storage/logs/cron.log 2>&1
+```
+
+
+Explanation:
+
+
+- The five asterisks `* * * * *` mean every minute of every hour, day, month, and day of the week.
+- `php8.1` points to the PHP 8.1 CLI binary on the server.
+- `/path/to/artisan` is the path to your Laravel application's Artisan file.
+- `schedule:run` is the Artisan command that triggers scheduled tasks.
+- `>> /home/laracast/www/storage/logs/cron.log` appends the output to a log file located with your Laravel logs.
+- `2>&1` redirects standard error to standard output, so errors are also logged.
+
+
+Save the file. The system will confirm that the new crontab job is installed.
+
+
+## Verifying the Cron Job
+
+
+Navigate to the logs directory:
+
+
+```bash
+cd /home/laracast/www/storage/logs
+ls
+```
+
+
+Initially, the `cron.log` file may not exist if the cron job hasn't run yet. Wait a minute and check again.
+
+
+Once the file is created, view its contents:
+
+
+```bash
+cat cron.log
+```
+
+
+You should see output like:
+
+
+```
+No scheduled commands are ready to run.
+```
+
+
+This means the cron job executed successfully, but no scheduled commands were registered in Laravel's kernel. If commands were registered, they would run when the cron job executes.
+
+
+## Important Considerations
+
+
+With this setup, each Laravel application on the server runs the `schedule:run` command every minute and logs output to its own log file.
+
+
+However, if multiple applications run many scheduled jobs simultaneously, the server could be overwhelmed at the start of each minute. This "thundering herd" of tasks competes for CPU and memory, which is undesirable.
+
+
+To avoid this, it's recommended to dispatch scheduled jobs to a queue for later execution by queue workers. The cron job triggers the dispatch, but the actual work happens asynchronously when workers have capacity.
+
+
+You can read more about dispatching scheduled jobs to queues in the Laravel documentation. This feature helps prevent server overload and simplifies managing scheduled tasks.
+
+
+## Next Steps
+
+
+In the next lesson, we'll look into installing Redis on our server and configuring workers to process jobs from a Redis queue.
+
+
+
+
+Installing Redis and Running Workers
+To set up Redis as a queue driver in Laravel, start by installing the Redis server and the PHP Redis extension.
+
+
+Install Redis server:
+
+
+```bash
+sudo apt install redis-server
+```
+
+
+Verify Redis is running using the Redis CLI:
+
+
+```bash
+redis-cli
+ping
+```
+
+
+A response of `PONG` confirms Redis is active.
+
+
+Install the PHP Redis extension (adjust PHP version as needed):
+
+
+```bash
+sudo apt install php8.1-redis
+```
+
+
+Verify the extension is installed by running:
+
+
+```bash
+php -r "new Redis();"
+```
+
+
+No errors indicate successful installation.
+
+
+Next, configure Laravel to use Redis for queues. Edit your `.env` file and set:
+
+
+```
+QUEUE_CONNECTION=redis
+REDIS_HOST=127.0.0.1
+REDIS_PASSWORD=null
+REDIS_PORT=6379
+```
+
+
+Make sure the Redis connection parameters match your setup.
+
+
+## Running Queue Workers with Supervisor
+
+
+To process queued jobs continuously, install Supervisor, a process manager for Linux:
+
+
+```bash
+sudo apt install supervisor
+```
+
+
+Create a Supervisor configuration file for your Laravel workers, e.g., `/etc/supervisor/conf.d/laracasts-workers.conf`:
+
+
+```ini
+[program:laracasts-workers]
+process_name=%(program_name)s_%(process_num)02d
+command=php8.1 /home/laracasts/www/artisan queue:work
+autostart=true
+autorestart=true
+user=laracasts
+numprocs=3
+redirect_stderr=true
+stdout_logfile=/home/laracasts/www/storage/logs/workers.log
+```
+
+
+Create the log file and set ownership to the Laravel user to avoid permission issues:
+
+
+```bash
+sudo touch /home/laracasts/www/storage/logs/workers.log
+sudo chown laracasts:laracasts /home/laracasts/www/storage/logs/workers.log
+```
+
+
+Reload Supervisor to recognize the new configuration:
+
+
+```bash
+sudo supervisorctl reread
+sudo supervisorctl update
+```
+
+
+Check the status of your workers:
+
+
+```bash
+sudo supervisorctl status laracasts-workers:*
+```
+
+
+You should see your worker processes running.
+
+
+## Testing the Queue
+
+
+Dispatch a test job in your Laravel app:
+
+
+```bash
+php artisan dispatch:test
+```
+
+
+Check the `workers.log` file to confirm the job was processed.
+
+
+Supervisor will keep your workers running and restart them if they fail.
+
+
+With Redis and Supervisor configured, your Laravel app can handle queued jobs efficiently and reliably.
+
+
+
+
+Configuring Domain Names
+So far, our Laravel application is the only web application on the server, listening to all requests coming to Nginx. This setup works fine if you plan to host just one non-production application. However, in a typical scenario, you may want to host multiple small applications on the same server to better utilize CPU, memory, and storage resources.
+
+
+To do this, you need to configure Nginx to serve different applications based on the domain name of incoming requests. For example, requests targeting `domain1.com` should be routed to `app1`, while requests for `domain2.com` should serve `app2`. This lesson will guide you through that configuration.
+
+
+## Configuring Nginx for Multiple Domains
+
+
+First, edit the Nginx configuration file for your Laravel app:
+
+
+```bash
+sudo nano /etc/nginx/sites-available/laracasts
+```
+
+
+Change the `server_name` directive from `_` to your domain name, e.g., `gowithphp.com`. Also, remove the `default_server` flag from the IPv4 and IPv6 listeners to prevent this server block from being the default on port 80.
+
+
+Save the file.
+
+
+Next, create a default server block to catch all requests to the server’s IP address:
+
+
+```bash
+sudo nano /etc/nginx/sites-available/default
+```
+
+
+Paste the following server block:
+
+
+```nginx
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+
+
+    root /var/www/html;
+    index index.html index.htm index.nginx-debian.html;
+
+
+    server_name _;
+
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+```
+
+
+This serves the default Nginx page or a 404 for requests not targeting a configured domain.
+
+
+Create a symlink to enable this site:
+
+
+```bash
+sudo ln -s /etc/nginx/sites-available/default /etc/nginx/sites-enabled/
+```
+
+
+Reload Nginx:
+
+
+```bash
+sudo service nginx reload
+```
+
+
+Visiting the server’s IP address now serves the default Nginx page instead of your Laravel app.
+
+
+## DNS Configuration
+
+
+In your DNS provider’s dashboard, add an A record for `gowithphp.com` pointing to your server’s IPv4 address. After propagation, visiting `gowithphp.com` will serve your Laravel application.
+
+
+## Redirecting www Subdomain to Root Domain
+
+
+Many users still type `www` before domain names, and marketing materials often include it. Serving the same content on both `www.gowithphp.com` and `gowithphp.com` can negatively impact SEO due to duplicate content.
+
+
+To avoid this, configure Nginx to redirect requests from the `www` subdomain to the root (naked) domain.
+
+
+Edit your Laravel app’s Nginx config:
+
+
+```bash
+sudo nano /etc/nginx/sites-available/laracasts
+```
+
+
+Add a new server block at the top:
+
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+
+
+    server_name www.gowithphp.com;
+
+
+    return 301 http://gowithphp.com$request_uri;
+}
+```
+
+
+Save and reload Nginx:
+
+
+```bash
+sudo service nginx reload
+```
+
+
+Add an A record for `www` in your DNS pointing to your server’s IP.
+
+
+Now, visiting `www.gowithphp.com` will redirect to `gowithphp.com`, and your Laravel app will serve the requests.
+
+
+You can reverse this setup if you prefer to redirect from the naked domain to the `www` subdomain by adjusting the server names and redirect URL accordingly.
+
+
+## HTTPS Note
+
+
+The website is served over HTTPS using a certificate provided by Cloudflare, which secures traffic between the browser and Cloudflare but not between Cloudflare and your server. Securing traffic all the way to your server will be covered in the next lesson.
+
+
+
+
+Installing TLS Certificates with Let’s Encrypt
+In this course, we've covered several practices to secure our VPS from unwanted access. However, as web developers, we also need to ensure the security of data transferred between users and servers. For this, we use TLS certificates to encrypt data and prevent man-in-the-middle attacks.
+
+
+There are many places to obtain TLS certificates, but here we'll use Let's Encrypt, a non-profit certificate authority sponsored by major organizations like AWS and GitHub. Let's Encrypt uses the ACME protocol to verify domain ownership. Only if you control the domain will Let's Encrypt issue a certificate.
+
+
+To prove domain control, Let's Encrypt challenges you to either:
+
+
+- Serve a specific token at a specific URL, which Let's Encrypt reads to verify ownership, or
+- Add a DNS record accessible by Let's Encrypt.
+
+
+In this lesson, we'll use the first method, which is simpler.
+
+
+Before issuing a certificate, we need to install an ACME client. Let's Encrypt recommends Certbot, which we'll install using Snap, a package manager for Linux distributions:
+
+
+```bash
+sudo snap install --classic certbot
+```
+
+
+Certbot handles the HTTP challenge by adding a directory inside your Nginx site's root containing a token file. When Let's Encrypt visits a specific URL, Nginx serves this token, proving domain control.
+
+
+After verification, Let's Encrypt generates the certificate, which Certbot stores on the server and configures Nginx to use for HTTPS requests on port 443. Certbot modifies the Nginx configuration file accordingly.
+
+
+Before proceeding, back up your Nginx configuration:
+
+
+```bash
+sudo cp /etc/nginx/sites-available/laracasts /etc/nginx/sites-available/laracasts-backup
+```
+
+
+Then run Certbot to generate the certificate:
+
+
+```bash
+sudo certbot --nginx
+```
+
+
+Follow the prompts to provide your email, agree to terms, and select the domains (both root and www subdomains).
+
+
+Once complete, check your website in the browser. If it doesn't work, and you're using Cloudflare, adjust your SSL encryption mode in Cloudflare's dashboard.
+
+
+Cloudflare offers several SSL modes:
+
+
+- **Flexible**: Encrypts traffic between browser and Cloudflare, but not between Cloudflare and your server. This can cause redirect loops if your server redirects HTTP to HTTPS.
+- **Full** and **Full (strict)**: Encrypt traffic between browser and Cloudflare and between Cloudflare and your server. Full (strict) requires a valid certificate on your server.
+
+
+Set Cloudflare to **Full (strict)** to avoid redirect loops and ensure full encryption.
+
+
+After this, visiting your site should show a secure connection. The certificate shown in the browser is between the browser and Cloudflare; your Let's Encrypt certificate secures traffic between Cloudflare and your server.
+
+
+Try visiting the HTTP version of your site; it should redirect to HTTPS, ensuring all traffic is encrypted.
+
+
+If you don't use Cloudflare, the browser will show the Let's Encrypt certificate directly.
+
+
+## Reviewing Nginx Configuration Changes
+
+
+Open your Nginx configuration file:
+
+
+```bash
+sudo nano /etc/nginx/sites-available/laracasts
+```
+
+
+Certbot replaces port 80 listeners with port 443 listeners and adds SSL certificate directives pointing to your Let's Encrypt certificate files.
+
+
+It also includes additional SSL configuration files (`options-ssl-nginx.conf`) and Diffie-Hellman parameters (`ssl-dhparams.pem`) for enhanced security.
+
+
+Certbot adds server blocks to redirect HTTP traffic to HTTPS, ensuring all requests use encrypted connections.
+
+
+## Managing Certbot and Nginx Configuration
+
+
+Certbot modifies your Nginx configuration automatically, which is usually fine since you only edit this file occasionally.
+
+
+If you prefer to manage Nginx configuration manually, use Certbot's `certonly` option to generate certificates without modifying Nginx:
+
+
+```bash
+sudo certbot certonly --nginx
+```
+
+
+Refer to Certbot's official documentation for more details.
+
+
+## Automatic Certificate Renewal
+
+
+Certbot also automatically renews certificates before they expire by hooking into system timers and checking regularly.
+
+
+This prevents your site from going down due to expired certificates without manual intervention.
+
+
+---
+
+
+That's the overview of setting up TLS certificates with Let's Encrypt and Certbot, including handling Cloudflare SSL settings and Nginx configuration. See you in the next video!
+
+
+
+
+Automatic Deployments
+Currently, deployment involves SSHing into the server, switching to the Laracasts user, and running `git pull`. While this works for stable apps, it’s not ideal for active development where continuous deployment is preferred.
+
+
+This lesson demonstrates how to set up continuous deployment using GitHub Actions by allowing GitHub to SSH into the server and run deployment commands.
+
+
+## Setting Up SSH Access for GitHub Actions
+
+
+Only the Ubuntu user is open for SSH connections by default, but it has sudo privileges, which is risky to expose to GitHub Actions. Instead, configure the Laracasts user to accept SSH connections for deployments.
+
+
+### Generate SSH Key Pair Locally
+
+
+Run the following command on your local machine to generate an RSA key pair:
+
+
+```bash
+ssh-keygen -t rsa -f storage/key
+```
+
+
+Leave the passphrase empty.
+
+
+### Add Public Key to Server
+
+
+- SSH into your server as Ubuntu.
+- Switch to the Laracasts user.
+- Navigate to `~/.ssh/` and create or edit the `authorized_keys` file.
+- Paste the contents of your public key (`storage/key.pub`) into `authorized_keys`.
+- Set permissions:
+
+
+```bash
+chmod 600 authorized_keys
+```
+
+
+- Exit back to your local machine.
+
+
+### Test SSH Connection
+
+
+Test SSH login as Laracasts using the private key:
+
+
+```bash
+ssh -i storage/key laracasts@your-server-ip
+```
+
+
+Confirm you can connect without a password.
+
+
+## Creating the GitHub Actions Workflow
+
+
+### Ignore SSH Keys in Git
+
+
+Add the private and public key files to `.gitignore` to avoid committing them:
+
+
+```
+/storage/key
+/storage/key.pub
+```
+
+
+### Create Workflow File
+
+
+Create `.github/workflows/deploy.yaml` with the following content:
+
+
+```yaml
+name: deploy
+
+
+on:
+  workflow_dispatch:
+
+
+jobs:
+  deploy:
+    name: deploy.aws
+    runs-on: ubuntu-22.04
+    steps:
+      - name: deploy
+        uses: appleboy/ssh-action@v0.1.8
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          port: 22
+          username: laracasts
+          key: ${{ secrets.PRIVATE_KEY }}
+          script: |
+            cd www
+            git pull origin main
+```
+
+
+- `workflow_dispatch` allows manual triggering for testing.
+- Replace `SERVER_IP` and `PRIVATE_KEY` with your GitHub repository secrets.
+
+
+### Add Secrets to GitHub
+
+
+- Copy the contents of your private key (`storage/key`).
+- Go to your GitHub repository settings → Secrets and variables → Actions.
+- Add a new secret named `PRIVATE_KEY` and paste the key.
+- Add another secret `SERVER_IP` with your server’s IP address.
+
+
+## Running the Deployment
+
+
+- Push your changes to GitHub.
+- Go to the Actions tab in GitHub.
+- Select the `deploy` workflow and click **Run workflow**.
+- Wait for the job to complete.
+
+
+Check the logs to confirm the SSH connection and `git pull` executed successfully.
+
+
+## Extending Deployment
+
+
+You can add additional commands in the `script` section, such as:
+
+
+- `composer install`
+- `php artisan migrate`
+- Cache clearing commands
+
+
+Configure the workflow to trigger on pushes to specific branches for automated deployment.
+
+
+If the deployment fails, GitHub will notify you via email.
+
+
+---
+
+
+This setup automates deployment, removing the need for manual SSH commands and streamlining your development workflow.
+
+
+
+
+Configuring OPCache
+In this final lesson, we explore an important PHP configuration that optimizes applications in production. Our current setup has Nginx routing requests to PHP-FPM, which starts multiple PHP processes to handle those requests. When a PHP process receives a request, the source code is compiled into something called OPcache bytecode (OPcode). These are instructions the PHP runtime can understand and execute.
+
+
+To avoid recompiling PHP scripts on every request, the OPcache PHP extension was introduced. Using OPcache, the compiled OPcode is stored in a shared memory space accessible by all PHP processes. The first request hits a cold start where the OPcode is generated and stored in memory. Subsequent requests reuse this OPcode, skipping the compilation step.
+
+
+### Enabling and Configuring OPcache
+
+
+To enable and configure OPcache, edit the `php.ini` file as root:
+
+
+```bash
+sudo nano /etc/php/8.1/fpm/php.ini
+```
+
+
+Search for the OPcache section (`opcache`). Start by uncommenting the line that enables OPcache:
+
+
+```ini
+opcache.enable=1
+```
+
+
+Next, configure the memory consumption for OPcache, which sets the maximum memory size allowed for storing compiled OPcode. This value should be large enough to hold all compiled scripts but not so large that it starves the server of memory.
+
+
+You can monitor OPcache status using `phpinfo()` or other methods.
+
+
+The `opcache.interned_strings_buffer` setting controls the memory dedicated to storing duplicated strings like literal strings and class names. Properly configuring this buffer saves OPcache memory and improves string comparison efficiency.
+
+
+The `opcache.max_accelerated_files` attribute sets how many PHP script files OPcache can store. For example, if you have two Laravel applications on the same VPS, the PHP files in their `vendor` directories are cached separately. Make sure this value covers the total number of PHP files on your server.
+
+
+Uncomment and set `opcache.validate_timestamps` to `0` in production to disable timestamp validation:
+
+
+```ini
+opcache.validate_timestamps=0
+```
+
+
+Disabling this stops OPcache from checking file timestamps on every request, which adds overhead. While useful in development to see code changes immediately, it should be disabled in production to improve performance.
+
+
+Also, disable `opcache.save_comments` to drop PHP doc comments from the compiled code, reducing cache size:
+
+
+```ini
+opcache.save_comments=0
+```
+
+
+After saving the file, restart PHP-FPM to apply changes:
+
+
+```bash
+sudo service php8.1-fpm restart
+```
+
+
+### Verifying OPcache Status
+
+
+Visit your site and add a route that dumps the output of `opcache_get_status()`:
+
+
+```php
+Route::get('/opcache-status', function () {
+    dump(opcache_get_status());
+});
+```
+
+
+Deploy your changes and visit the route. If you don't see the updated output, it's because OPcache cached the old script. To refresh the cache, SSH into the server and restart PHP-FPM again.
+
+
+Reload the page, and you should see OPcache is enabled, the cache is not full, and no restarts are pending. You can inspect memory usage, including used, free, and wasted memory (wasted memory refers to older versions of cached files).
+
+
+Check interned strings usage and cached scripts. The cache keys correspond to absolute file names, meaning common Laravel dependencies are cached multiple times if you run multiple applications on the same VPS.
+
+
+### Graceful Cache Refresh
+
+
+Restarting PHP-FPM kills all connected clients and shuts down all FPM processes, causing downtime and potential request failures. To avoid this, reload PHP-FPM instead, which gracefully refreshes the cache without dropping connections.
+
+
+Reloading PHP-FPM requires sudo privileges. Since our deployment scripts run as the `laracasts` system user, we need to allow this user to run the reload command with sudo, but restrict it to only that command.
+
+
+Edit the sudoers file safely using:
+
+
+```bash
+sudo visudo
+```
+
+
+Add the following line to allow the `laracasts` user to run the reload command without a password prompt:
+
+
+```
+laracasts ALL=(ALL) NOPASSWD: /usr/sbin/service php8.1-fpm reload
+```
+
+
+Save the file, switch to the `laracasts` user, and verify:
+
+
+```bash
+sudo service php8.1-fpm reload
+```
+
+
+This should run without errors. Trying to run the restart command will ask for a password or fail, as only reload is permitted.
+
+
+### Updating Deployment Scripts
+
+
+Update your GitHub workflow or deployment scripts to use the reload command instead of restart:
+
+
+```bash
+sudo service php8.1-fpm reload
+```
+
+
+Deploy and verify the command runs successfully with no errors.
+
+
+---
+
+
+Now, OPcache is enabled and configured to cache compiled PHP scripts, enhancing application performance and reducing CPU usage. The deployment script reloads PHP-FPM to clear OPcache on every deployment, and the `laracasts` user is permitted to reload PHP-FPM via sudo.
+
+
+You now have a Ubuntu VPS ready to run Laravel applications in production. There are many other PHP-FPM and Nginx configurations to tweak for optimal performance, which we will explore in another Laracasts course.
+
+
+This concludes the course. I hope you learned something valuable, and I look forward to seeing you in the next one.

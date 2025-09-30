@@ -1,0 +1,1717 @@
+﻿What is Laravel Forge?
+Hey there, my name is James Brooks and I'm a software developer at Laravel.
+
+
+In this series, we're going to learn everything we need to know about Laravel Forge, the server provisioning and management tool that makes both of those tasks ridiculously easy and far less scary.
+
+
+In just a few clicks, we can provision a server with DigitalOcean, Linode, Vultr, Amazon, Hetzner, or we can bring our own Ubuntu server. Forge will automatically install and configure all the software we need for a secure and easy-to-use environment.
+
+
+With our server provisioned, Forge takes the hassle out of deploying our applications, securing our websites with Let's Encrypt, configuring our queue workers, and everything we need to run our sites smoothly.
+
+
+We'll start with the basics and work our way through to advanced Forge features that will make you a rockstar. Okay, I can't promise you'll be a rockstar, but you will be a Forge expert.
+
+
+Forge is loved by thousands of developers around the world, and it's no surprise when it's managing over 100,000 servers, half a million applications, and taking the pain out of server management for developers everywhere.
+
+
+So let's get to it.
+
+
+
+
+Forging Ahead
+To provision servers with Laravel Forge, you need two things: an active Forge account and an active subscription. You can manage your subscription by clicking on your name and navigating to the Billing section. Forge offers three subscription plans—Hobby, Growth, and Business—with options to pay monthly or yearly.
+
+
+- **Hobby Plan**: Allows provisioning a single server with unlimited sites and deployments.
+- **Growth Plan**: Allows provisioning unlimited servers, each with unlimited sites and deployments.
+- **Business Plan**: Includes all Growth features plus database backups, server monitoring agents, team server sharing via Circles, and priority support.
+
+
+Once you have an active subscription, you can create a server. When opening the Create Server modal, you may notice that some providers like DigitalOcean, Linode, AWS, Vulture, and Hetzner Cloud are disabled until you configure them.
+
+
+You can configure providers by clicking the Manage Providers button or selecting a provider during server creation. For example, to provision a server with Hetzner Cloud, Forge will redirect you to a form where you provide a profile name and API key. The profile name helps you identify tokens if you have multiple for the same provider.
+
+
+After successfully adding a provider, return to the Forge dashboard and create a server. You can select the server type (app, web, worker, database, cache, MeiliSearch, load balancers), server name, region, size, PHP version, and database to install.
+
+
+Provisioning a server typically takes 10 to 15 minutes depending on the provider, region, server type, resources, and network.
+
+
+Once the server is created, Forge takes you to the server panel where you can create new sites or view active sites. Forge installs a default site accessible via the server's IP address, which shows instructions for installing your project and configuring DNS.
+
+
+For deploying your application, Forge supports Git repositories. You need to connect your source control provider (GitHub, GitLab, Bitbucket, etc.) in your account settings. After connecting, you can select your repository and branch to deploy.
+
+
+Forge automatically copies `.env.example` to `.env` and updates environment variables like database host and user, speeding up deployment.
+
+
+The deployment process runs a deploy script that pulls changes, installs dependencies, reloads PHP, and runs migrations. You can customize this script as needed.
+
+
+Forge also provides an Environment tab where you can edit your `.env` file directly in the dashboard without SSH or SFTP access.
+
+
+### Recap
+
+
+- Connected to Hetzner as server provider.
+- Provisioned an app server with Nginx, PHP, MySQL, and Redis.
+- Configured the default site to deploy Laravel code from a Git repository.
+- Learned about Forge’s deploy scripts and environment management.
+
+
+Don't worry if this felt overwhelming; upcoming episodes will cover these topics in more detail.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Creating Sites
+After subscribing to Forge and provisioning a server with your preferred source control provider, you can now create and manage sites easily.
+
+
+Forge creates a default site named `default` that responds to any requests made to the server's IP address. You can delete this default site, but requests to the IP will then return a 404 status. You can recreate it by creating a new site with the root domain `default`.
+
+
+There is also a hidden special site that drops any requests from domains not configured on your server, returning a 444 status code to immediately close the connection without response. This prevents malicious domains from impersonating your server.
+
+
+### Creating a New Site
+
+
+When creating a new site, you provide:
+
+
+- **Root domain**: The primary domain name for your site. Nginx uses this as the directory name where your code is cloned. For example, `zonda.quest`.
+- **Aliases**: Additional domains or subdomains that should point to the same site. Useful for multi-tenant apps.
+- **Project type**: Options include Laravel, Laravel Octane, general PHP, static HTML, and Symfony versions. Choose the one that matches your app.
+- **Web directory**: The folder containing your `index.php` or `index.html`. Usually `public`, but can be customized (e.g., `/current/public` when using Envoyer).
+- **PHP version**: Select the PHP version to use if multiple are installed.
+- **Options**:
+  - Enable wildcard subdomains for multi-tenant apps.
+  - Website isolation to run the site in its own PHP-FPM pool with a dedicated system user, enhancing security especially for WordPress or third-party plugins.
+- **Database**: Optionally create a new database alongside the site.
+
+
+### DNS Configuration
+
+
+After site creation, update your domain's DNS records to point to your server's IP. Create an A record for the domain. DNS changes can take up to 48 hours to propagate.
+
+
+### Installing a Repository
+
+
+Forge allows installing a Git repository for your site. You can select from connected providers like GitHub or add custom providers.
+
+
+- Enter the repository name.
+- Forge fetches branches and suggests them; select the desired branch (e.g., `main`).
+- For Laravel apps, enable Composer dependency installation.
+- Optionally generate a deploy key for access to private repositories not owned by your Git account.
+
+
+Forge performs a shallow clone with a single branch and the most recent 50 commits to speed up deployment. This means you cannot switch branches or view full Git history on the server without additional commands.
+
+
+### Post-Installation
+
+
+Once installed, Forge redirects you to the site panel where you can view and edit the environment file. Forge copies `.env.example` and updates variables automatically, including generating the application key. You can modify and save changes to the environment file anytime.
+
+
+
+
+Mastering Deployments & Commands
+We've seen already that Laravel Forge does much more than just provisioning a server. So far, we've provisioned a server, created the ZondaQuest website, and installed our own code into it.
+
+
+But what happens when our code changes? We need to deploy our code again.
+
+
+A deployment is the process of taking our latest code changes, cloning them onto our server, and making them live for our customers and users to see.
+
+
+A single deployment can do many things, but by default, it will:
+
+
+- Change into our site's directory
+- Pull down the changes from Git
+- Install Composer dependencies if we've opted for that setting
+- Reload the PHP-FPM process
+- Run migrations if the Artisan file exists in our site's directory
+
+
+Since we don't need to run the migrations right now, let's comment that part out.
+
+
+This is all done within what Forge calls the **deploy script**, which is just some bash code that tells Forge exactly what to do with your site.
+
+
+If we look at this editor, you may notice that Forge is using some special variables, like `$forge__`. These are special Forge variables dynamically injected during the deployment process. There are dozens of variables that supercharge our deployment scripts. You can learn more about these in the Forge documentation.
+
+
+### Using .env Variables in Deploy Script
+
+
+The deploy script form also has a checkbox labeled *Make .env variables available to the deploy script*. If we check this, Forge will take any of our `.env` variables—such as `APP_NAME`, `APP_ENV`, `APP_KEY`—and make them available to our deploy script.
+
+
+For example, if we wanted to output that our site name is deploying, we could update our deploy script like this:
+
+
+```bash
+echo "$APP_NAME is deploying"
+```
+
+
+After clicking *Deploy Now*, once the deployment is completed, we can view the latest deployment log and see the message, e.g., "ZondaQuest is deploying."
+
+
+**Be warned:** when using this setting, sensitive variables such as `$DB_PASSWORD` and `$APP_KEY` will also be made available in the same way.
+
+
+### Customizing the Deploy Script
+
+
+The default deployment script that Forge creates is quite simple, but you are free to modify it to do what you need. For example, for the application we're deploying, we might want to cache both our config and our routes:
+
+
+```bash
+php artisan config:cache
+php artisan route:cache
+```
+
+
+### Deployment History
+
+
+Forge stores the last 10 deployments for us. We can see these by going to the *Deployments* panel. Here, we can see when and who initiated the deployment, the branch that was deployed, the commit, how long it took, and the status.
+
+
+If a deployment fails, we can click the *View Output* button to see why. For example, a failure might show an error like "No database called Zonda.Quest."
+
+
+### Deployment Methods
+
+
+When using Forge, there are three ways to deploy your site:
+
+
+1. Using the *Deploy Now* button.
+2. Enabling *Quick Deploy*.
+3. Triggering a deployment using the API.
+
+
+We can see how our site was deployed by the icon shown to the left in the deployments list.
+
+
+### Quick Deploy
+
+
+To enable quick deploy, go to the *App* panel and enable the *Quick Deploy* option.
+
+
+If you're using a custom Git provider for your repositories, you won't see this button because Forge has no API to communicate with it.
+
+
+When enabled, Forge adds a webhook to your repository that listens to all push events. When any pushes are made, Forge is notified and immediately triggers a new deployment.
+
+
+### Running One-Off Commands
+
+
+Sometimes, you might need to run a one-off command within your site, such as seeding a database or triggering a different Artisan command.
+
+
+Your first thought might be to modify the deployment script, save it, and redeploy. However, Forge provides a much easier way through the *Commands* panel.
+
+
+Forge makes it really easy to run these one-off commands and even suggests common commands for you to run.
+
+
+For example, to migrate the database, you can run:
+
+
+```bash
+php artisan migrate
+```
+
+
+You can also run other commands like:
+
+
+```bash
+ls -la
+```
+
+
+or any other command relevant to your project.
+
+
+Once the command finishes, you can view its output by clicking the three dots and selecting *View Output*. Here, you might see something like "Migration tables were successfully created."
+
+
+**Note:** Forge will only track the status of a command that runs for two minutes or less. If a command takes longer than two minutes, Forge will report it as failed, even though that might not be the case.
+
+
+### Fixing Common Deployment Issues
+
+
+Forge includes a self-help menu that allows you to reset both the deployment state and the Git state. This can be useful if your directory contains any unstashed changes or if you encounter deployment problems.
+
+
+
+
+Redirects
+If you maintain both your production and staging sites on the same server, there are some gotchas you might encounter with caching.
+
+
+In Laravel's cache configuration file, there's a section for the cache key prefix. This prefix is applied to every cache key to avoid collisions, especially when using RAM-based stores like Memcached.
+
+
+By default, Laravel uses your application name (from the `APP_NAME` environment variable) plus an underscore as the prefix. This ensures that cached data from your production site doesn't get mixed up with your staging site's cache.
+
+
+### Example Scenario
+
+
+If both your production and staging environments have the same `APP_NAME`, they will share the same cache prefix. This causes the staging site to read cached data intended for production, which can lead to inconsistent or outdated data.
+
+
+For example, if you cache a value with the key `videos` on production, staging will read the same cached value if the prefix is identical.
+
+
+### How to Fix Cache Collisions
+
+
+You have two options to avoid this:
+
+
+1. **Change the `APP_NAME` in your staging environment**  
+   Set it to something like `staging` so the cache prefix becomes `staging_`. This separates the cache keys between environments.
+
+
+2. **Manually set the cache prefix in your cache configuration**  
+   Override the prefix in `config/cache.php` based on the environment, for example:
+
+
+   ```php
+   'prefix' => env('CACHE_PREFIX', env('APP_NAME') . '_cache'),
+   ```
+
+
+   Then in your `.env` file for staging:
+
+
+   ```
+   CACHE_PREFIX=staging_cache
+   ```
+
+
+### Verifying the Fix
+
+
+After changing the prefix, when you try to read a cached value on staging that was set on production, it will return `null`, indicating separate caches.
+
+
+This small configuration detail helps prevent your staging environment from accidentally using production cache data, ensuring each environment operates independently.
+
+
+
+
+Securing Our Sites
+Right now, the site is accessible to anyone who knows the domain, which is typical for most sites. However, sometimes you need to protect access, such as for internal sites or when requiring user authentication before viewing content.
+
+
+### Creating Security Rules in Laravel Forge
+
+
+Laravel Forge provides a security panel where you can create new security rules to protect your sites with a username and password. This setup is straightforward:
+
+
+- The authentication dialog in browsers will show the site name, usually defaulting to something sensible.
+- The **path** field specifies the endpoint to protect; leaving it blank protects all routes.
+- You can add multiple users with usernames and passwords, managing them via plus and delete buttons.
+
+
+For example, you might create users named James and Taylor with generated passwords.
+
+
+Once the security rule is created, visiting the site will prompt for credentials. Entering valid credentials grants access.
+
+
+### Customizing Security Rules
+
+
+Forge's default security rules cover most needs, but you can customize or add additional Nginx configuration files if necessary.
+
+
+### Accessing Nginx Configuration Files
+
+
+SSH into your server and navigate to:
+
+
+```
+/etc/nginx/forge-conf/your-site-name/
+```
+
+
+Here you'll find:
+
+
+- Redirect rules
+- `.htpassword` file containing usernames and hashed passwords
+- Protected site configuration file
+
+
+The `.htpassword` file lists users and their hashed passwords.
+
+
+The protected site configuration file uses `auth_basic` to instruct Nginx to prompt for username and password, verifying credentials against the `.htpassword` file.
+
+
+### Editing Configuration Files
+
+
+If you need to modify these files, you may need root privileges. Use `sudo` to edit:
+
+
+```bash
+sudo nano /etc/nginx/forge-conf/your-site-name/protected-site.conf
+```
+
+
+After making changes, reload Nginx to apply them:
+
+
+```bash
+sudo service nginx reload
+```
+
+
+### Additional Resources
+
+
+Refer to the official Nginx documentation for detailed explanations and examples, such as combining basic authentication with IP address restrictions. For example, you can scope authentication to specific endpoints and allow or deny access based on IP ranges.
+
+
+Be aware of differences between the open-source Nginx version (used by Forge) and the premium Nginx+ version, as some features may not be available in the open-source edition.
+
+
+---
+
+
+This approach provides a simple yet flexible way to secure your Laravel Forge-hosted sites with basic authentication and customize access as needed.
+
+
+
+
+SSL
+It's now very easy to secure a website with HTTPS, and most reputable websites use it. Some top-level domains like `.dev` and `.app` even require HTTPS.
+
+
+### What is HTTPS?
+
+
+HTTPS is a secured version of HTTP that uses an SSL certificate to encrypt the connection between the user and the server. This is similar to how private and public keys are used for SSH access or pushing code to GitHub.
+
+
+### Managing SSL Certificates in Laravel Forge
+
+
+In Laravel Forge, you manage SSL certificates via the SSL panel in your site's dashboard. Forge offers two ways to secure your site:
+
+
+- **Let's Encrypt:** A free service that generates SSL certificates on your server and automatically renews them.
+- **Manual Certificates:** Import your own SSL certificate purchased from providers like Cloudflare or your domain registrar.
+
+
+### Using Let's Encrypt
+
+
+- Forge automatically renews Let's Encrypt certificates within 21 days of expiry.
+- If you cancel your Forge subscription, your site remains secure until the certificate expires, after which it will not be renewed.
+- Installing a Let's Encrypt certificate is simple: Forge pre-fills your domains and selects the public key algorithm (usually ECDSA, with RSA as a legacy option).
+- You can opt to prefer the ISRG root X1 chain, but disabling it is recommended to maintain compatibility with older Android devices.
+
+
+### Using Manual Certificates
+
+
+You can create a Certificate Signing Request (CSR) to generate a private key for purchasing your own certificate, or install an existing certificate if you already have one.
+
+
+For example, with Cloudflare as your domain provider:
+
+
+- Go to the Origin Server tab under SSL.
+- Choose to let Cloudflare generate a private key and CSR or use your own.
+- Specify the hostnames the certificate should cover (e.g., root domain and subdomains).
+- Set the certificate validity period (up to 15 years).
+- Cloudflare generates the certificate and private key in PEM format.
+
+
+Copy the private key and origin certificate into Forge's SSL panel.
+
+
+### Activating the Certificate
+
+
+After installing the certificate in Forge, it won't be active immediately. You need to activate it manually to enable SSL on your site.
+
+
+### Cloudflare SSL Settings
+
+
+When using Cloudflare to manage SSL, you may need to set the encryption mode to "Full" or "Full (strict)" to ensure your origin certificate is trusted and correctly verified.
+
+
+---
+
+
+With these steps, securing your Laravel site with HTTPS using Forge and Cloudflare is straightforward and manageable.
+
+
+
+
+Databases
+When you provision an app server with Forge, you can also choose to install a database server alongside it. You have the option to select MySQL, Postgres, or MariaDB to be installed as a service on your server. Alternatively, you can provision a dedicated database server that exclusively runs one of these database services. Other servers can then connect to this database server through a private network.
+
+
+Databases are managed through the Database panel on your server's dashboard, which offers many features. Let's explore these features individually.
+
+
+## Database Connection URL
+
+
+Forge generates a database connection URL that follows a standard format compatible with applications like TablePlus. You can copy this URL and import it into TablePlus by creating a new connection and selecting "Import from URL." TablePlus will pre-fill the connection details from the URL, and you only need to supply the database password. This password is included in the email sent when the server provisioning completes.
+
+
+You can test the connection in TablePlus and then connect. Once connected, you can switch between databases and verify that your migrations have created the necessary tables.
+
+
+## Creating Additional Databases and Users
+
+
+When you provision a server, Forge creates a default database and user for you. By default, the Forge user has access to all newly created databases. However, when creating a new database, you can also create a user with explicit access to that database only.
+
+
+For example, you can create a `blog` database and a `blog` user with a randomly generated password. Once created, you can refresh your TablePlus connection and switch to the new database.
+
+
+## Syncing Databases Created Outside Forge
+
+
+If you create databases outside of Forge, such as directly in TablePlus, Forge will not automatically recognize them. For example, if you create a `demo` database in TablePlus, it won't appear in Forge until you click the **Sync Databases** button in the Forge dashboard. This action scans your server for databases not yet known to Forge and imports them.
+
+
+## Managing Database Users
+
+
+You can add database users separately from creating databases. This allows you to specify which databases a user can access. For instance, you can create a `Laracost` user with access to both the `blog` and `demo` databases.
+
+
+You can also edit existing users to change their passwords or modify their access levels, including selecting all databases or none. Users can be deleted when no longer needed.
+
+
+## Changing the Forge Database User Password
+
+
+You can change the Forge database user password from the dashboard. However, if you change this password outside of Forge, Forge will no longer be able to manage your database. In that case, you will need to contact Laravel Forge support to update it.
+
+
+## Managing Redis Password
+
+
+Forge also allows you to manage your Redis password. Changing this password won't have immediate effects, but you may need to update your environment file accordingly to reflect the new password.
+
+
+Scheduled Tasks
+Modern applications often schedule jobs to run at specific intervals—every minute, hour, or even more specific times like every half-past-the-hour on Mondays. Laravel Forge simplifies this by managing the server's crontab configuration for you through its Scheduler panel.
+
+
+## Forge's Default Scheduled Jobs
+
+
+When Forge provisions a server, it automatically adds two scheduler jobs:
+
+
+- **Composer self-update:** Runs at a randomized time (e.g., 6:20 PM) to update Composer, preventing all servers from hitting the Composer website simultaneously.
+- **Cleanup command:** Removes leftover dependencies or software remnants after updates or installations.
+
+
+You can manage these jobs via the Forge interface, with options to view output, pause, or delete them.
+
+
+## Creating Custom Scheduled Jobs
+
+
+To create your own scheduled job in Forge, you need to specify:
+
+
+1. The **command** to run.
+2. The **user** who should run the command (usually the Forge user).
+3. The **frequency** at which the command should run.
+
+
+For Laravel applications, you typically schedule the `php artisan schedule:run` command, which triggers Laravel's internal scheduler.
+
+
+Forge allows you to select the PHP version explicitly (e.g., PHP 8.1) to ensure your command runs with the correct environment, regardless of any future default CLI changes.
+
+
+## Scheduling Frequency Options
+
+
+Forge provides several preset frequencies:
+
+
+- Every minute
+- Every hour
+- Every night (midnight)
+- Every week (Sunday at midnight)
+- Every month (first day at midnight)
+
+
+Two special options are:
+
+
+- **onReboot:** Runs the command once when the server restarts.
+- **Custom:** Allows specifying a cron expression for granular control.
+
+
+Cron expressions define when commands run, such as specific minutes or hours.
+
+
+## Monitoring Scheduled Jobs
+
+
+After creating a job, you can view its output in Forge. Initially, there may be no output until the scheduled time passes. Once run, you’ll see Laravel’s scheduler output confirming execution.
+
+
+## How Forge Manages Scheduled Jobs
+
+
+Forge writes scheduled jobs directly to the server's `/etc/crontab` file. It also manages cleanup scripts to remove old log files generated by these jobs.
+
+
+Each scheduled job entry includes the cron expression, user, command, and output redirection to a log file.
+
+
+You can inspect these logs via SSH by viewing the specified log file.
+
+
+## Troubleshooting Scheduled Jobs
+
+
+If all scheduled jobs stop working, it’s often due to a misconfigured command or a user that no longer exists on the server (e.g., after removing an isolated site).
+
+
+Ensure that scheduled jobs for non-existent users are removed to keep the cron service running smoothly.
+
+
+---
+
+
+Using Forge's Scheduler panel and understanding how it manages cron jobs helps you automate tasks reliably while avoiding common pitfalls.
+
+
+
+
+Let's Queue
+Laravel allows you to offload time-consuming tasks to queues, which are processed asynchronously by queue workers running separately from the main application. A queue worker is a process that scans the queue for jobs and executes them one by one.
+
+
+You can configure your application to run multiple queue workers to control how many jobs are processed concurrently.
+
+
+### Queue Configuration in Laravel
+
+
+Queues are configured in the `config/queue.php` file, where you define different queue connections and queues themselves.
+
+
+By default, Laravel includes several connections:
+
+
+- `sync` (runs jobs synchronously)
+- `database`
+- `beanstalkd`
+- `sqs`
+- `redis`
+
+
+The **connection** refers to the underlying queue driver, similar to configuring a database connection (e.g., MySQL, Postgres). For example, you might use Redis or Amazon SQS as your queue connection.
+
+
+The **queue** is the specific queue or stack within that connection where jobs are pushed. For example, you might have separate queues for notifications and uploads, allowing you to prioritize or scale workers differently.
+
+
+### Using Redis as a Queue Driver
+
+
+To use Redis, you need to install the `predis/predis` package:
+
+
+```bash
+composer require predis/predis
+```
+
+
+This adds Redis support to your Laravel application.
+
+
+### Managing Queue Workers with Laravel Forge
+
+
+In Laravel Forge, navigate to your site and open the **Queue** panel to create a new worker.
+
+
+- Select the connection (e.g., Redis).
+- Specify the queue name (e.g., notifications).
+- Configure options like job timeout, retry attempts, and PHP version.
+
+
+Forge creates a supervisor configuration file for the worker, managing the process automatically.
+
+
+You can restart workers and view their output logs in Forge to monitor their status.
+
+
+---
+
+
+With queue workers set up, your application can process queued jobs efficiently in the background, improving responsiveness and scalability.
+
+
+
+
+Daemons
+If we're building an application that relies on a service to run indefinitely in the background, then we would need to create a daemon.
+
+
+A daemon, sometimes pronounced as "daemon," is a background service that runs a particular application for us and will automatically restart it if it stops.
+
+
+We can create a daemon within Forge through the Servers Daemons panel. In the background, Forge configures something called Supervisor to run the command for us.
+
+
+In our ZondaQuest application that we've been building and deploying, we've also installed Laravel Horizon. Horizon is a package from Laravel that manages our Redis queues and provides a dashboard to monitor how those queues are performing.
+
+
+Horizon also provides a command that spins up a long-running process responsible for running the different queued jobs.
+
+
+If we were to put the Artisan Horizon command into our deploy script, the deployment would never end because that Horizon command runs a long-running process. Instead, we create it as a daemon.
+
+
+## Creating a Daemon in Forge
+
+
+To create a new daemon, go to the Servers Daemons panel. Scroll down to reveal the form for creating a daemon. Although there are several form fields, Forge provides some common defaults.
+
+
+We need to specify the command because Supervisor requires the exact command it should run. In this case, the command is:
+
+
+```bash
+php8.1 artisan horizon
+```
+
+
+This command starts Laravel Horizon.
+
+
+Next, specify the directory where this command should run. Since the `artisan horizon` command is within our application, provide the directory of our site, for example:
+
+
+```
+/home/forge/zonda.quest
+```
+
+
+If configuring something like Sockety, which is installed globally on the server, you don't need to specify a directory.
+
+
+Specify the user running this command. For Horizon, it should match the user running the site, so use `forge`.
+
+
+You can also specify the number of processes Supervisor should spin up to run this command. Horizon manages this internally, so leave it as one.
+
+
+Next, specify the number of seconds the program must be running before Supervisor considers it successful. Horizon starts quickly, so one second is fine.
+
+
+When stopping the command, allow it to stop gracefully for a certain number of seconds before Supervisor forcefully terminates it. For example, Horizon might need to close connections or finish jobs, so allow 10 seconds.
+
+
+Finally, specify which stop signal to send when stopping the daemon. This is an advanced setting; refer to the documentation of the command you're running. Horizon listens to the `SIGTERM` stop signal, so leave it as default.
+
+
+After filling out the form, create the daemon.
+
+
+## Managing the Daemon in Forge
+
+
+With the daemon installed, Forge provides utilities for managing it.
+
+
+You can view the daemon's log file. Forge configures Supervisor to log standard output to a log file and displays the last 500 lines of this log. For example, you might see:
+
+
+```
+php8.1 artisan horizon
+horizon started successfully
+```
+
+
+You can clear the log file if needed.
+
+
+You can also see the status of the daemon, which reflects the actual state on the server. This status only reflects commands run through the Forge dashboard. If you SSH into the server and manually stop the Supervisor process, Forge won't update the UI accordingly.
+
+
+The status shows the command, whether it's running, the process ID, and uptime. If multiple processes are configured, each will be listed.
+
+
+You can restart, start, or stop the daemon. Stopping follows the configured stop signal and timeout before forceful termination.
+
+
+You can edit the Supervisor configuration file that Forge generated. This file includes additional settings you didn't have to set manually. However, manual changes to this file won't be reflected in Forge's UI. For example, changing the command here won't update the command shown in Forge.
+
+
+Finally, if you no longer need the daemon, you can delete it. This removes the configuration file from the server and removes the daemon from the Forge dashboard.
+
+
+
+
+PHP
+When provisioning an app, web, or worker server, you initially select one PHP version to install. However, servers often need to run multiple sites with different PHP requirements.
+
+
+While you could provision separate servers for each PHP version, Forge allows you to install and manage multiple PHP versions on a single server.
+
+
+### PHP Panel Overview
+
+
+In the PHP panel on your server dashboard, you can:
+
+
+- Set the maximum file upload size (in megabytes).
+- Set the maximum execution time (in seconds).
+
+
+These settings apply to all PHP versions installed on the server.
+
+
+### Managing Opcache
+
+
+Opcache stores compiled PHP code in memory, improving performance. When enabling opcache, ensure your deploy script reloads the PHP-FPM process. Forge includes this by default, but it's good to verify for all sites.
+
+
+### Managing PHP Versions
+
+
+The PHP panel shows installed PHP versions. For example, a server might have only PHP 8.1 installed, which is the default for CLI and sites.
+
+
+Each installed PHP version can be patched (updated to the latest minor version). Patching may cause downtime due to PHP-FPM restarts.
+
+
+### Editing PHP Configuration
+
+
+You can edit configuration files for each PHP version:
+
+
+- **PHP-FPM settings** affect the web server processes. Adjust if you encounter errors like `pm.max_children`.
+- **CLI configuration** affects command-line PHP, including scheduled jobs and queues.
+- **PHP pools** define how PHP runs for different sites. Isolated pools prevent sites from accessing each other's files, enhancing security.
+
+
+Forge displays these config files in modals for easy editing.
+
+
+### Installing Additional PHP Versions
+
+
+You can install additional PHP versions, such as PHP 7.4, directly from the PHP panel. Note that older servers (e.g., Ubuntu 16.04 or below) may not support installing multiple PHP versions; in such cases, provisioning a new server is recommended.
+
+
+Once installed, the new PHP version inherits the same settings as existing versions.
+
+
+### Selecting PHP Version for Sites
+
+
+When creating a new site, you can choose which PHP version it should use.
+
+
+You can also change the default PHP version for CLI and sites on the server.
+
+
+### Viewing PHP Binaries and Logs
+
+
+Forge shows the binary names for each PHP version and provides access to their log files. Clicking a log file loads its contents for review.
+
+
+---
+
+
+This multi-version PHP management in Forge simplifies running diverse applications on a single server while maintaining control over PHP settings and performance.
+
+
+
+
+
+
+
+
+
+
+
+
+Recipes
+One of the best and often understated features of Laravel Forge is that it removes the need to SSH into your server for most tasks. You can create sites, schedule jobs, and manage daemons all within the Forge dashboard.
+
+
+However, when you need to install additional software on your server—like Elasticsearch, Sockety, or MongoDB—the site's commands panel isn't enough. This is because commands run as the site's user (typically `forge`), which usually lacks `sudo` permissions required to install software or create system services.
+
+
+## Using Recipes for Server-Level Tasks
+
+
+Recipes are scripts that run on the server itself, allowing you to execute commands as the root user. This gives you the necessary permissions to install software or modify system configuration files.
+
+
+### Creating a Basic Recipe
+
+
+Start by creating a new recipe in Forge, for example, named `WhoAmI`. You can select the user to run the script as—either `root` or `forge`. For this example, choose `root`.
+
+
+The script is a simple bash command:
+
+
+```bash
+echo "I am $(whoami), who are you?"
+```
+
+
+This will output the username of the logged-in user, which should be `root`.
+
+
+Create the recipe and run it on your server. You can run it on multiple servers if needed. After execution, check the dashboard for the output, which should confirm the user running the script.
+
+
+### Running as the Forge User
+
+
+Change the recipe to run as the `forge` user and run it again. The output will now show `forge` as the user.
+
+
+## Installing Software with Recipes
+
+
+With root permissions, you can install software. For example, to install Sockety (a WebSocket service compatible with Laravel Echo), create a recipe with the following command:
+
+
+```bash
+npm install -g @sockity/sockity
+```
+
+
+Run the recipe on your server. Depending on the task, the execution time may vary. After completion, you can view the output confirming the installation.
+
+
+## Shared Recipes
+
+
+Forge also includes a recipe section with shared recipes maintained by the Laravel team. For example, there is an "Update CA Certificates" recipe. You can view details about these recipes and run them to fix common server issues.
+
+
+---
+
+
+Using Forge recipes is a powerful way to manage server-level tasks without SSH access, enabling you to install software and perform system configurations securely and efficiently.
+
+
+
+
+Circles
+So far, we've been working on our own server; however, sometimes we're going to need to share our servers with colleagues, contractors, or teammates.
+
+
+Forge allows us to share both servers and the ability for members to create servers on our behalf through a feature it calls Circles.
+
+
+## Circles in Laravel Forge
+
+
+Circles are only available if you're subscribed to the business plan, but you do not need to be subscribed to Forge to join a Circle.
+
+
+Circles have several benefits over account sharing:
+
+
+- You can revoke a member's server access at any time by simply removing them from the Circle.
+- You don't need to share passwords, which reduces the risk of being locked out of your own account.
+- Forge keeps an audit log of who did what and when on each server, so you can see exactly what changes have been made and who made them.
+- Circle members are not able to delete servers; only the account owner has that privilege.
+
+
+To create a new Circle, you need to do a couple of things. First, give it a name. For example, we'll call this one `employees` and hit create.
+
+
+Once the Circle has been created, you can edit it. From here, you can rename the Circle and select which servers you want to be part of it. For example, enable the DeepSound server and also share your Hetzner Cloud credentials.
+
+
+After deciding which servers and credentials are part of your Circle, you can invite people to it.
+
+
+When you invite somebody to a Circle, they do not yet need to have a Forge account. They will receive an email from Laravel Forge instructing them to either create an account if they don't have one and then accept the invitation.
+
+
+Here's an example of the Circle invitation email:
+
+
+> James Brooks has invited you to join their employees Circle.  
+> If you do not have an account, you can create one by clicking the button below, after which click join Circle.
+
+
+To join, create a new account with the email address that matches the one invited. For example:
+
+
+- Name: Taylor Otwell
+- Email: taylor@stressedout.io
+- Password: (secure password)
+
+
+Agree to the terms of service and privacy policy, then register.
+
+
+Since this is a new Forge user, the onboarding screen will appear where you can connect source control and server provider details. If you're just joining a Circle, you can skip this step.
+
+
+Initially, you won't see any active servers because you haven't accepted the Circle invitation yet. Copy the invitation link from the email and paste it into your browser. Now you are part of the employees Circle.
+
+
+You can see the owner of the account is James Brooks, and as Taylor Otwell, you won't be able to create Circles because he has not subscribed to a plan.
+
+
+## Managing Servers in Circles
+
+
+As a Circle member, you can:
+
+
+- View servers that are part of the Circle.
+- Filter servers by ownership or Circle membership.
+- Manage servers, except for deleting them (only the server owner can delete servers).
+
+
+On the server events page, you can see all server events and who initiated them. For example, events initiated by Laravel Forge typically happen when a support agent connects to your server or when code is deployed through a push-to-deploy system.
+
+
+### Adding SSH Keys as a Circle Member
+
+
+As a Circle member, you can add SSH keys. For example, as Taylor Otwell, add a new key called `Taylor` to the Forge user:
+
+
+```bash
+# Paste the public SSH key here to add it for the Forge user
+```
+
+
+Once added, the audit trail will show that Taylor Otwell installed a new key. This audit trail is very powerful when sharing servers with multiple people because it shows who did what and when.
+
+
+## Creating Servers on Behalf of the Circle Owner
+
+
+Since the Hetzner Cloud credential was shared with the Circle, Circle members can create servers on behalf of the Circle owner.
+
+
+To do this:
+
+
+1. Click the **Create Server** button.
+2. If you are not subscribed to a billing plan, you will see a notice about that.
+3. Click the **Create Circle Server** button.
+4. Select the Circle you want to create the server on (e.g., employees).
+5. Select the credential to use (e.g., personal Hetzner Cloud).
+6. Create the server as usual.
+
+
+Back in the account of the Circle owner (James Brooks), you can edit Circle members and see that Taylor Otwell is a member.
+
+
+Forge will also show if two-factor authentication is not enabled by a Circle member. This is a good way to ensure your servers are as secure as possible. You can encourage your Circle members to enable two-factor authentication to secure their accounts.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Database Backups
+Losing database contents can be a frustrating experience, but Forge offers automated database backups as part of its business plan to help prevent data loss. These backups can be scheduled to run automatically and stored on any S3-compatible storage provider, making data protection easy and reliable.
+
+
+## Setting Up Backups in Forge
+
+
+To get started, navigate to the **Backups** panel on your server in Forge. This panel is available for any server that hosts a database.
+
+
+### Configuring Backup Details
+
+
+- **Name:** Provide an optional name for the backup configuration to easily identify it, especially if you have multiple backups on the server.
+- **Schedule:** Choose how often backups should run. Forge offers common frequencies like hourly, daily, and weekly. For custom schedules, you can provide a cron expression.
+- **Storage Provider:** Select an Amazon S3-compatible provider such as Amazon S3, DigitalOcean Spaces, or Scaleway. You can also specify a custom provider if needed.
+- **Storage Location:** Provide the bucket name and optionally a directory path within the bucket to store backups.
+- **Retention:** Specify how many backups to retain. Older backups are pruned automatically.
+- **Failure Notifications:** Optionally provide an email address to receive notifications if backups fail.
+- **Databases:** Select which databases on the server to back up.
+
+
+### Example Configuration
+
+
+- Backup name: `ZondaDB`
+- Schedule: Hourly
+- Storage: DigitalOcean Spaces (Amsterdam 3 region)
+- Bucket: `Forge Backups Test`
+- Directory: `Zonda Database Backups`
+- Retain: 24 backups (for 24 hours of hourly backups)
+- Notification email: your email address
+- Database: `zonda`
+
+
+## How Backups Work
+
+
+Forge creates a bash script on your server that is executed by the server's cron service. This script dumps the database and streams the backup directly to your configured S3 storage. After completion, Forge receives a status update and sends notifications if configured.
+
+
+## Managing Backups
+
+
+Once backups are configured, you can:
+
+
+- **Manually trigger backups** from the Forge interface.
+- **Download backup archives** directly from your browser.
+- **View backup details** such as creation time, duration, and status.
+- **View backup output logs** if a backup fails, to diagnose issues.
+
+
+## Restoring Backups
+
+
+To restore a backup:
+
+
+1. Use a database client (e.g., TablePlus) to delete existing tables if needed.
+2. In Forge, select the backup and click **Restore**.
+3. Forge downloads, extracts, and imports the backup archive into your database.
+4. Verify restoration by refreshing your database client.
+
+
+## Updating Backup Configuration
+
+
+You can edit your backup settings anytime in Forge to change schedules, storage locations, retention policies, or notification preferences.
+
+
+---
+
+
+Automated backups in Forge provide peace of mind by safeguarding your data with minimal setup and easy management.
+
+
+
+
+Server Monitoring
+If you're providing a service that customers depend on, it's crucial to ensure your server is monitored and that you get notified before it goes down and disrupts your service.
+
+
+Forge offers active server monitoring as part of its business plan. This monitoring works by installing an agent on your server, which runs periodically—every minute—to check the different monitors you've configured.
+
+
+You can configure monitors for specific metrics. For example, if you're only interested in disk space, Forge will check just that metric and not others like CPU load or used memory.
+
+
+When a configured threshold is met for the specified duration, Forge will notify you. The server continues monitoring and will notify you again once the metrics return to normal.
+
+
+## Monitor Types
+
+
+Forge supports three types of monitors:
+
+
+### CPU Load Average
+
+
+This measures the average load on the server over the last few minutes. A good rule of thumb is to keep CPU usage below 70% on average.
+
+
+### Used Disk Space
+
+
+This tracks how much disk space is currently in use. If your server approaches 100% disk usage, the web server may crash and become unresponsive.
+
+
+To avoid excessive disk usage, consider storing user-uploaded files off your server, for example, using Amazon S3.
+
+
+### Used Memory
+
+
+This is the percentage of memory currently in use. When monitoring memory, be aware that running services like MySQL will increase memory usage, so you may need to set a higher threshold.
+
+
+## Configuring a Monitor
+
+
+For example, to monitor used memory:
+
+
+- Set the threshold to alert if memory usage is greater than or equal to 90%.
+- Choose how long the threshold must be exceeded before notification, e.g., 5 minutes.
+- Provide an email address to receive notifications, such as `james@laravel.com`.
+
+
+Once configured, the monitor status will show as "okay" if within limits.
+
+
+If memory usage spikes above the threshold, the status changes to "alert," and Forge sends an email notification.
+
+
+When usage returns to normal, Forge notifies you again.
+
+
+This way, you stay informed about your server's health and can act before issues become critical.
+
+
+
+
+
+
+
+
+Laravel Octane
+Laravel Octane is a package that significantly boosts your application's performance by serving it through a different kind of server. It is compatible with OpenSwoole, Swoole, and RoadRunner.
+
+
+Octane works by booting your application once, keeping it in memory, and then handling incoming requests at very high speeds. Forge supports Laravel Octane, but Octane can only be enabled when creating a new site.
+
+
+When setting up your site in Forge, use your domain as usual, but select the project type as Laravel Octane. Unlike other project types, Octane does not use PHP-FPM. Instead, it starts its own server (RoadRunner or Swoole) and uses Nginx as a reverse proxy to forward requests.
+
+
+You will need to specify a port for Octane, preferably a high number like 8000, to avoid conflicts with other software.
+
+
+After creating the site, install your repository. The deployment script differs slightly for Octane-powered projects: instead of reloading PHP-FPM, it reloads the Octane service.
+
+
+In Forge, you'll find a Laravel Octane panel with additional instructions. First, create an environment variable to specify which server Octane should use (e.g., RoadRunner). Then, create a daemon using the provided command, specifying your site's directory. Leave other settings as default.
+
+
+Once set up, reload your site to confirm Octane is serving your application. You should see an Octane icon in Forge indicating it's active.
+
+
+Deploy your site and check the latest deployment log to verify that the Octane server is running and workers are reloading as expected.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Advanced Servers
+When creating a new server with Laravel Forge, you have several options to configure, starting with the server providers.
+
+
+## Server Providers
+
+
+Forge offers first-party support for providers like DigitalOcean, Linode, AWS, Vultr, and Hetzner Cloud. First-party integration means Forge can create and manage servers directly within your own accounts on these platforms. When you delete a server from Forge, it also removes it from the provider's dashboard, stopping billing.
+
+
+You can also bring your own servers to Forge, as long as they meet the requirements (Ubuntu 20.04 or 22.04 are supported).
+
+
+## Configuring Providers
+
+
+If you haven't configured a provider yet, Forge will direct you to the account settings page where you can add new providers by selecting one and providing an API key. You can assign a profile name to each credential, allowing multiple credentials per provider.
+
+
+Configured providers appear in the active providers list, showing their ID, name, provider type, and usage status. You can edit credentials to update names or API keys.
+
+
+## Creating a Server
+
+
+When creating a server, you can select:
+
+
+- **Operating system**: Ubuntu 20.04 or 22.04. Note that PHP versions other than 8.1 are only supported on 20.04.
+- **Server type**: Options include app server, web server, worker server, database server, cache server, Meilisearch server, and load balancer. Each type installs different services tailored to its purpose.
+- **Server name**: Forge generates a default name, but you can customize it.
+- **Region and size**: Available for first-party providers, allowing you to choose the data center location and server specifications.
+- **VPC (Virtual Private Cloud)**: A secure, isolated network to connect servers internally.
+- **PHP version**: Choose from versions 5.6 to 8.1.
+- **Database type and version**: For database or app servers, select MySQL, MariaDB, or PostgreSQL versions.
+- **Database name**: Defaults to `forge`, but can be customized.
+- **Recipes**: Scripts to run on the server after provisioning for additional setup or customization.
+- **Additional options**: Link service keys to source control providers and enable provider backups (note backups may incur extra costs).
+
+
+## Provisioning Process
+
+
+Once you create the server, Forge shows the provisioning progress, including sudo and database passwords (also emailed to you). After provisioning completes, Forge redirects you to the server dashboard where you can start creating sites.
+
+
+This detailed configuration and provisioning process gives you full control over your server environment while simplifying management through Forge’s interface.
+
+
+
+
+Load Balancing and Networking
+So far, we've been dealing with one server, the DeepSound server, but let's say we spin up an additional server, DeepSound2, and now we want to distribute the traffic between these two servers. We can do this by using a load balancer.
+
+
+We can provision a new server by going to Create Server, selecting the same provider that our two servers are already on, and then selecting a load balancer. This must also be in the same region and on the same private network.
+
+
+In the meantime, while this provisions, there's another thing we need to do. Our DeepSound server contains a site called zonda.quest. For a load balancer to correctly distribute traffic between two or more servers, each server has to have the same site. So let's go to DeepSound2 and create zonda.quest. We will install the same project. Now both of our servers have a site called zonda.quest.
+
+
+With our load balancer now provisioned, we just need to add our site. We will add zonda.quest again and add that in. Once the server has finished provisioning, Forge will show us the balanced servers panel. There are a few things to go over here, so we'll work through this one by one.
+
+
+## Load Balancer Configuration
+
+
+The first is the balancing method. Forge allows us to select one of three different balancing methods, which determine how traffic is split between our load balanced servers:
+
+
+- **Round robin**: Equally distributes the traffic.
+- **Least connections**: Sends traffic to the server with the fewest active connections.
+- **IP hash**: Works like a sticky session. If you land on server one, you'll keep getting server one for a period of time.
+
+
+We'll use round robin in this case and add our first server.
+
+
+Forge will list all of the servers available on that provider in that region that have a private IP address. We'll add DeepSound.
+
+
+We can now select which port we want to send our traffic to on this server. For most PHP and Laravel applications, port 80 is absolutely fine, so we don't need to change this. However, if we're using an application like Nuxt, we might need to change that.
+
+
+We can also:
+
+
+- Set a weight on a server so it receives more requests than another.
+- Make a server a backup, meaning if all other servers on this load balancer are down, this server will receive all the traffic.
+- Pause a server, which removes it from the pool of balanced servers. This is a convenient way to remove a server without needing to re-add it later.
+
+
+Let's add our second server, leave the settings the same, and click update.
+
+
+## Testing Load Balancer Traffic Distribution
+
+
+Currently, I've added a server route that just returns the server's hostname. If we refresh the site, we'll get DeepSound over and over again because we haven't updated our domain's DNS records to use the load balancer's IP address yet.
+
+
+Let's grab the IP address from Forge and update our DNS provider. In this case, I'm using Cloudflare and will update the IP addresses for the domain.
+
+
+After switching back to the site and refreshing, we can see that traffic is now being balanced because it's equally distributing requests between our two servers.
+
+
+## Adding SSL Certificate to Load Balancer
+
+
+Finally, we can add an SSL certificate. We'll go to Let's Encrypt and add it.
+
+
+When using SSL on the load balancer, only the load balancer itself needs to request the certificate.
+
+
+The certificate is now active. Heading over to the site and refreshing, we see the certificate is already added. The site still responds the same way, with traffic being distributed between our two servers.
+
+
+
+
+
+
+MeiliSearch
+Aside from just web and database servers, Forge is also able to provision servers with Meilisearch. If you're unfamiliar, the Meilisearch website describes it as an open-source, lightning-fast, and hyper-relevant search engine that fits effortlessly into your apps, websites, and workflow. Best of all, Meilisearch is 100% compatible with Laravel Scout, so it can easily be added into our Laravel applications.
+
+
+## Provisioning a Meilisearch Server with Forge
+
+
+To get started with Meilisearch, we need to provision a new server. We'll go up to **Create Server**, select our provider, and choose the server type as Meilisearch. Make sure to add this server to your network, then click **Create Server**.
+
+
+When Forge shows the server credentials modal, it will provide the sudo password as well as the Meilisearch password. This password is necessary to access the Meilisearch API keys once the server has finished provisioning.
+
+
+After provisioning, Forge will take us to the server's dashboard. Here, we can see one active site, which is the default Meilisearch server. Visiting the server's IP address returns a JSON response indicating that Meilisearch is running.
+
+
+Forge also displays a Meilisearch panel specific to these servers. You can enter the password shown during provisioning (which is also emailed to you) to reveal the API keys.
+
+
+We need to use the **admin API key** on the backend; it should never be used on the frontend. Copy this key and also note the server's private IP address.
+
+
+## Configuring Laravel to Use Meilisearch
+
+
+Next, head over to your Laravel application's environment file (`.env`) and make the following changes:
+
+
+- Set the Scout driver to `meilisearch`.
+- Add the Meilisearch host, which is the private IP address with the HTTP protocol, for example:
+
+
+  ```
+  MEILISEARCH_HOST=http://10.0.0.3
+  ```
+
+
+- Specify the Meilisearch port (default is 7700).
+- Add the Meilisearch API key:
+
+
+  ```
+  MEILISEARCH_KEY=your_admin_api_key_here
+  ```
+
+
+Save the changes.
+
+
+## Installing Laravel Scout and Meilisearch Client
+
+
+Install Laravel Scout via Composer:
+
+
+```bash
+composer require laravel/scout
+```
+
+
+After installation, publish the Scout configuration:
+
+
+```bash
+php artisan vendor:publish --provider="Laravel\Scout\ScoutServiceProvider"
+```
+
+
+Make sure to install the Meilisearch PHP client as well, following the Laravel documentation for the appropriate provider.
+
+
+## Updating the Model and Adding Search Functionality
+
+
+Add the `Searchable` trait to the Eloquent model you want to be searchable. This trait tells Laravel Scout to add or update records in Meilisearch whenever the model is created or updated.
+
+
+```php
+use Laravel\Scout\Searchable;
+
+
+class Person extends Model
+{
+    use Searchable;
+
+
+    // Model properties and methods...
+}
+```
+
+
+For demonstration, a simple search route can be added that creates a new person based on first name, last name, and age.
+
+
+## Testing the Integration
+
+
+With Scout installed and the application deployed to the server, you can test the search functionality by hitting the search route with sample data, for example:
+
+
+- First name: James
+- Last name: Brooks
+- Age: 30
+
+
+Repeat for additional records, such as another person named Katie.
+
+
+You can verify that the index and records have been created by using API clients like Insomnia or Postman. Configure a request to your Meilisearch server's IP address and include a bearer token with the API key.
+
+
+Request the list of indexes to see the `people` index, then query the documents within that index. You should see the records you added, such as James (age 30) and Katie.
+
+
+Your application can now use Laravel Scout to search your Meilisearch data seamlessly.
+
+
+
+
+Managing Server Networks
+Servers provisioned by Laravel Forge are secured by default. For example, you can only connect to your server via SSH if the key is already added to the server, and you can only connect to a database via an application over an SSH connection, such as using TablePlus.
+
+
+Sometimes, you may need to modify the network access of your server, like allowing MySQL connections without SSH. These changes can be made through the server's network panel.
+
+
+## Server Network Card
+
+
+The server network card allows you to connect individual servers to each other and bypass firewall rules. For example, if you have a database server and a web server, you can allow the web server to connect to the database server by simply checking a box and clicking update.
+
+
+## Firewall Rules
+
+
+When Forge provisions a server, it adds three default firewall rules:
+
+
+- Port 22 (SSH) open to any IP address.
+- Port 80 (HTTP) open to any IP address.
+- Port 443 (HTTPS) open to any IP address.
+
+
+This means SSH, HTTP, and HTTPS can be accessed by anyone.
+
+
+You can add new firewall rules. For example, you can create a rule called "block James" to remove access to port 80.
+
+
+You can specify ports individually or as a range by using a colon, e.g., `80:443` to block all ports between 80 and 443.
+
+
+You can also specify an IP address to restrict the rule to a particular client. If no IP is specified, the rule applies to all IPs.
+
+
+Once a rule is added blocking ports 80 to 443, accessing the site on those ports will time out and eventually return an HTTP 504 error.
+
+
+Removing the rule restores access.
+
+
+## SSH Access and Laravel Forge IPs
+
+
+When modifying SSH firewall rules, always ensure that Laravel Forge's IP addresses are allowed. These IPs are listed in the Forge documentation.
+
+
+If you remove the SSH firewall rule without allowing Forge's IPs, Forge will lose access to your server, and you will need to manually restore it.
+
+
+
+
+Managing Composer Dependencies
+When working with PHP and Laravel applications, you often need to install dependencies using Composer. Most dependencies are free and require no special setup. However, premium packages like Laravel Nova and Spark require additional authentication to install.
+
+
+## Managing Composer Credentials with Forge
+
+
+Forge offers two ways to manage Composer authentication credentials:
+
+
+### 1. Server-Level Credentials
+
+
+- Accessible via the server's **Packages** panel.
+- Controls the global `auth.json` Composer configuration file.
+- Credentials here are shared across all sites on the server.
+- Forge loads the `auth.json` file on demand and does not store credentials permanently.
+
+
+To add a credential:
+
+
+- Click **Add Credential**.
+- Enter the repository URL (e.g., `nova.laravel.com`).
+- Provide your account email as the username.
+- Enter the API key or password.
+- You can add multiple credentials as needed.
+- Click **Save** to update the server's `auth.json`.
+
+
+### 2. Site-Level Credentials
+
+
+- Managed per site via the site's **Packages** panel.
+- Pulls the `auth.json` file directly from the site's directory.
+- Allows different credentials for sites running different PHP versions or requiring different package access.
+
+
+To add a site-specific credential:
+
+
+- Select the site in the **Sites** panel.
+- Go to the **Packages** tab.
+- Add credentials similarly to the server-level process.
+- Click **Save** to update the site's `auth.json`.
+
+
+## Important Notes
+
+
+- The `auth.json` file managed by Forge should **not** be checked into source control.
+- During deployments, this file might be overwritten, causing merge conflicts or update issues.
+- Forge handles writing and updating this file automatically on the server or site level.
+
+
+This setup ensures secure and flexible management of Composer credentials for installing premium Laravel packages.
+
+
+
+
+SSH Keys
+When you first create your Laravel Forge account, you need to add your SSH keys to your account. You can do this by navigating to the dropdown menu, selecting **Account**, then **SSH Keys**, and filling out the form.
+
+
+All keys added here will automatically be added to any server you create from this point onward. For example, you might create a key called "James MacBook" by pasting the contents of your public key and clicking **Add**.
+
+
+With this key added, you can also add it to any existing servers. Click **Add to Servers**, select the server (e.g., DeepSound), and click **Add Key**.
+
+
+Before adding the key, if you try to SSH into the server, you’ll get a "Permission denied" error because your key isn’t yet added to the server. After adding the key, you’ll be able to connect successfully.
+
+
+---
+
+
+### Adding SSH Keys for Other Users
+
+
+If you want to give someone else access to your server without adding their SSH key to your account (which would grant them access to all future servers you create), you can add their key directly to a specific server.
+
+
+Go to the **Servers** panel, select the server, then go to **SSH Keys**. Add a new key by providing a name, selecting the user (e.g., Forge or a site-specific user), and pasting their public key.
+
+
+Once installed, this user will be able to access the server over SSH and SFTP. This allows clients or customers to upload files without giving them full server access.
+
+
+
+
+Nginx Templates
+When adding a new site to your server, Forge configures NGINX to specify which domain it should listen for and how to respond to requests. The default NGINX configuration used by Forge is standard but basic.
+
+
+Forge supports running more than just PHP applications, so manually configuring multiple non-PHP sites can be tedious and time-consuming. To simplify this, Forge offers **NGINX Templates**, accessible from the server's dashboard.
+
+
+## Creating an NGINX Template
+
+
+To create a new NGINX template, Forge requires:
+
+
+- A **name** to identify the template.
+- The **content** of the configuration file.
+
+
+For example, you might create a simple health check endpoint:
+
+
+```nginx
+location /health {
+    add_header Content-Type text/plain;
+    return 200 'healthy';
+}
+```
+
+
+Forge provides a default NGINX template with various variables you can use. Documentation details all available variables and their purposes.
+
+
+## Using the Template for a Site
+
+
+When creating a new site in Forge, you can select which NGINX template to use:
+
+
+- The default Forge template.
+- Your custom template, such as the health endpoint template created above.
+
+
+After adding the site with the selected template, accessing the `/health` endpoint will return the configured response, e.g., `healthy`.
+
+
+This feature streamlines managing multiple sites with different configurations on the same server.

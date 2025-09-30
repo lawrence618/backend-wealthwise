@@ -1,0 +1,2312 @@
+﻿Introduction To Defensive Programming
+Hey there. Welcome to Defensive Laravel. My name is Mateus, and I'll be your instructor for this course.
+
+
+You might already know me from Modular Laravel or other courses available here at Laracasts, or maybe you don't know me at all—in which case, it is very, very nice to meet you.
+
+
+Defensive Laravel is all about writing robust, predictable, expressive, type-safe code—code that's easier to reason about, easier to maintain in the long run, harder to misuse, and hopefully more fun to work with.
+
+
+That all might sound pretty generic, but we're going to focus on two main things:
+
+
+- Making invalid state impossible within your codebase.
+- Catching errors before they happen at runtime.
+
+
+We'll achieve this by focusing on different techniques, patterns, and tools such as immutability, strict typing, value objects, type-safe structures, PHPStan, Rector, and more.
+
+
+By the end of this course, you'll have a toolbox of techniques and patterns that you can incrementally apply to your codebases to make them more resilient, less error-prone, and easier to reason about.
+
+
+I really hope you have a blast with this course and that you learn a lot. I'm very excited to go on this journey with you.
+
+
+See you in the next lesson. Bye.
+
+
+
+
+Strict Typing
+Let's talk a little bit about strict typing.
+
+
+You probably know that PHP allows us to type our function arguments and return types. For example, you can have a function called `add` that takes two arguments, and you can tell PHP that those two arguments should be integers or floats, and that the function should return an integer or a float. Then PHP will ensure that happens. If you pass a different type, it will cause an error.
+
+
+The tricky part is that PHP also has something called type coercion. If you have a function that takes an integer and you pass a numeric string, like the string `"5"`, PHP will automatically convert that into an integer so it can fit into the function. Usually, that's fine and not a problem, but sometimes PHP might do a type conversion that you would not want, which can introduce very tricky and subtle bugs that are extremely hard to debug.
+
+
+## Example: Payment Schedule Class
+
+
+Here's a simple example. We have a `PaymentSchedule` class that offers a method to calculate the installment amount. It takes a total amount and the number of installments, then returns how much each installment would amount to.
+
+
+```php
+class PaymentSchedule
+{
+    public function calculateInstallmentAmount($totalAmount, $installments)
+    {
+        return $totalAmount / $installments;
+    }
+}
+```
+
+
+We also have a test that passes a thousand as the amount, says we want four installments, and expects the installment amount to be 250.
+
+
+If we run this, it passes.
+
+
+The first thing to notice is that we are not declaring what our types are meant to be. So we could pass a string like `"1000"` and the editor would not complain because this method takes anything as a parameter. But if we try to run this, it will fail—not because the type is invalid, but because you cannot divide a string by an integer.
+
+
+The easiest thing to do here is to type those parameters:
+
+
+```php
+class PaymentSchedule
+{
+    public function calculateInstallmentAmount(int $totalAmount, int $installments): float
+    {
+        return $totalAmount / $installments;
+    }
+}
+```
+
+
+If we rerun the test passing strings instead of integers, PHP will give us a type error, saying that the arguments should be integers but strings were passed. Reverting back to integers, the test passes.
+
+
+## Type Coercion with Numeric Strings
+
+
+Now, let's try passing a numeric string for installments, like `"4"`. Even though the method expects an integer, this will pass because PHP coerces the string `"4"` into the integer `4`. You might think this is fine since `"4"` is still the number four.
+
+
+But what if you pass `"4.5"`?
+
+
+First, `4.5` is not a valid value for the number of installments—you cannot have four and a half installments. Even if it were valid, this number should be divided by `4.5`. However, PHP will convert `"4.5"` into the integer `4` by discarding the decimal part. This can cause unexpected behavior and subtle bugs.
+
+
+## Enabling Strict Types
+
+
+To avoid this, you can enable strict typing in PHP by adding this declaration at the top of your file:
+
+
+```php
+<?php
+declare(strict_types=1);
+```
+
+
+This instructs PHP not to do any type coercion. Your editor will immediately complain if you pass a string where an integer is expected. Running the code will give a type error if the types don't match exactly.
+
+
+One important thing to note is that strict typing must be declared on each file. Also, type coercion happens on the call side, not on the callee. This means if you remove `declare(strict_types=1);` from the file where the method is defined but keep it in the caller file, coercion will still happen.
+
+
+For example, if you add `declare(strict_types=1);` in the caller but not in the `PaymentSchedule` class file, PHP will still convert the types before calling the method.
+
+
+By adding `declare(strict_types=1);` to the class file, you ensure that the class always receives the exact types you expect. Passing a string or a float will cause a failure; only an integer will be accepted.
+
+
+## Recommendations for Using Strict Types
+
+
+Strict types require very little effort to enable and bring a lot of value in terms of predictability.
+
+
+If you're thinking of enabling strict types across all files in your project, be careful. There are three possible scenarios:
+
+
+1. Everything works fine, and nothing changes.
+2. Some parts of your application start breaking because they relied on PHP's type juggling.
+3. Behavior changes silently because you don't have enough tests to catch the issues, and things start breaking unexpectedly.
+
+
+I'm not saying don't enable strict types; rather, **be careful**. Enable it on a file-by-file basis. Go slow, and as you work on a file, add strict types if you wish. Over time, your entire project can be covered by strict types.
+
+
+Avoid enabling it all at once. Take your time to ensure your project continues to work smoothly.
+
+
+Your project has survived so far without strict types, so it can wait a little while longer.
+
+
+Thank you for watching this lesson, and I'll see you in the next one. Bye-bye.
+
+
+
+
+Guard Clauses And Avoiding Invalid State
+A very simple but powerful concept we'll use throughout the course is guard clauses. You might not know them by this name, but you've probably used them before.
+
+
+Guard clauses help avoid deep nesting within functions by allowing early returns. For example, if a function has two code paths, you can refactor it to return early on one condition, removing the need for an else block and making the code more straightforward.
+
+
+Another use of guard clauses is to ensure valid state. For instance, if a method takes parameters, you can use guard clauses to verify they meet your business rules before proceeding.
+
+
+Let's look at an example.
+
+
+## Example: Avoiding Duplicate Clients
+
+
+In our application, we have functionality to add clients. We want to ensure that if a client already exists by email (our unique identifier), we don't create a duplicate or return a validation error. Instead, we redirect to the existing client.
+
+
+In the client controller, we can add a guard clause:
+
+
+```php
+$existingClient = $team->clients()->where('email', $email)->first();
+
+
+if ($existingClient) {
+    return redirect()->route('clients.show', $existingClient);
+}
+
+
+// Proceed to create a new client
+```
+
+
+This early return avoids nested conditionals and makes the code clearer.
+
+
+## Example: Validating Input Parameters
+
+
+Consider a method that calculates payment installments. We want to ensure the number of installments and total amount are positive.
+
+
+We add guard clauses to throw exceptions if invalid:
+
+
+```php
+if ($numberOfInstallments <= 0) {
+    throw new InvalidArgumentException('Number of installments must be greater than zero.');
+}
+
+
+if ($totalAmount <= 0) {
+    throw new InvalidArgumentException('Total amount must be greater than zero.');
+}
+```
+
+
+This ensures the method fails fast and prevents invalid state.
+
+
+## Summary
+
+
+- Guard clauses simplify code by handling edge cases early and returning immediately.
+- They reduce nesting and improve readability.
+- Use guard clauses to enforce business rules and valid state.
+- They are simple but powerful and will be used throughout the course.
+
+
+Thank you for watching, and I'll see you in the next video. Bye-bye.
+
+
+
+
+Immutable Dates
+If you have been working with PHP for a while, you have probably heard that scalars are passed by value, whereas objects are passed by reference. Although in practice, that's not quite what happens. Objects have reference-like behavior, but the important point is that when you pass a value to a function, PHP essentially copies the value from the variable you're passing and gives it to the new function. This means you have two references in memory holding the same value, but they are distinct when it comes to memory address space.
+
+
+With objects, things are a bit different. When you instantiate an object and pass it to a function, you are essentially passing a pointer to the same memory address. This means the function can make changes to that object, and those changes will reflect on the object's state outside the function. A good example is Eloquent models. If you pass a model with some attributes to a function, the function can modify the model (e.g., change the name), and even if the function doesn't return the object, the original model is mutated.
+
+
+Sometimes mutability is desired, like with Eloquent models, where you want to pass them around, modify them, and save the changes. However, in some cases, mutability is not ideal.
+
+
+## Example: Replicating an Invoice with Mutability Issues
+
+
+Consider a function that replicates an existing invoice multiple times, changing only the due date for each copy. For example, instead of creating 13 invoices manually, you create one invoice and replicate it 12 times with 28 days between each.
+
+
+The logic grabs the original invoice's due date, then creates a collection to replicate the invoice the specified number of times. For each iteration, it calculates the new due date by adding the appropriate number of days (multiplying the days between by the iteration count). Then it calls the `createCopy` method on the invoice, passing the new due date.
+
+
+However, when running the test, it fails because the due dates are incorrect. The problem is that the due date is a Carbon instance, which is mutable. When calling `addDays`, the original Carbon instance is mutated, so subsequent iterations add days to the already mutated date, causing incorrect results.
+
+
+To fix this while using mutable Carbon, you should calculate the days to add based on the iteration count directly, avoiding cumulative mutation:
+
+
+```php
+$daysToAdd = $daysBetween * $count;
+```
+
+
+This fix makes the test pass, but the code is still not very predictable.
+
+
+## Immutability with CarbonImmutable
+
+
+Carbon extends PHP's DateTime interface, which has two types: mutable (`DateTime`) and immutable (`DateTimeImmutable`). Similarly, Carbon has `Carbon` (mutable) and `CarbonImmutable`.
+
+
+Using `CarbonImmutable` ensures that any modification returns a new instance instead of mutating the original. This makes the code more predictable and safer.
+
+
+You can refactor the code to use `CarbonImmutable` like this:
+
+
+```php
+use Carbon\CarbonImmutable;
+
+
+$dueDate = CarbonImmutable::parse($originalDueDate);
+$daysToAdd = $daysBetween * $count;
+$newDueDate = $dueDate->addDays($daysToAdd);
+```
+
+
+Running the tests with this change passes successfully.
+
+
+## Laravel Eloquent and Immutable Casting
+
+
+In Laravel, you can cast model attributes to immutable date types by specifying the cast in your model:
+
+
+```php
+protected $casts = [
+    'due_date' => 'immutable_datetime',
+];
+```
+
+
+This tells Eloquent to automatically convert the `due_date` attribute to a `CarbonImmutable` instance, ensuring immutability.
+
+
+## When to Use Mutability vs. Immutability
+
+
+- **Immutable timestamps** are useful because points in time are fixed. If you want a new timestamp, create a new instance rather than modifying the existing one.
+- **Mutable objects** are useful when you want to track changes, such as Eloquent models or event collections where you add new events.
+- It's important to know whether the objects you work with are mutable or immutable to avoid unexpected side effects.
+
+
+## PHP and Mutability Gotchas
+
+
+PHP allows class properties to be marked as `readonly`, meaning they cannot be reassigned. However, if the property is an object, you might still be able to mutate its internal state depending on the object's mutability.
+
+
+## Next Steps
+
+
+In the upcoming lessons, we'll explore how to create our own immutable objects and when to leverage immutability or mutability effectively.
+
+
+I hope you enjoyed this lesson, and I'll see you in the next one. Bye-bye.
+
+
+
+
+Objects As Pseudo Structs
+One important concept we've discussed is making illegal state unrepresentable. A good way to achieve this is by enforcing domain invariants.
+
+
+<blockquote>
+A domain invariant is a rule that must always be true within a given context.
+</blockquote>
+
+
+For example, in an e-commerce context, a canceled order can never be shipped. This rule is always valid and therefore a domain invariant. Similarly, in a calendar event system, the start time must always be before the end time.
+
+
+You might wonder how domain invariants differ from request validation. Validation is an application concern that happens early in the request lifecycle—when a request reaches a controller, validation runs before domain logic. This means validation can be skipped or forgotten.
+
+
+Domain invariants, on the other hand, are embedded in the core of your application and business rules, making illegal states impossible. For instance, a method to add a calendar event would validate that the start time is before the end time, ensuring invalid events cannot be added.
+
+
+## Using Objects as Pseudo-Structs in PHP
+
+
+In PHP, we don't have strict types like some other languages, but we do have associative arrays and pure arrays. Associative arrays are key-value mappings, similar to dictionaries or maps in other languages.
+
+
+When working with structured data in PHP, we often rely on associative arrays. For example, invoice data like ID, due date, and amount might be stored in an associative array if not represented by an Eloquent model.
+
+
+Associative arrays are versatile and great for serialization, passing data to the frontend, or within mailables. However, they have limitations:
+
+
+- You cannot enforce structure or required keys.
+- You cannot enforce types.
+- IDEs cannot provide auto-completion.
+- Arrays do not have names or represent concrete concepts in your system.
+
+
+Objects, on the other hand, represent concrete concepts, can be typed, and provide better tooling support.
+
+
+## Example: Refactoring Invoice Interest Simulation Data
+
+
+Consider a controller that calculates interest simulations for invoices. Initially, it returns an array of associative arrays representing different scenarios.
+
+
+We refactor this by creating a dedicated `InvoiceInterestSimulation` object with typed properties matching the array keys:
+
+
+```php
+class InvoiceInterestSimulation
+{
+    public CarbonImmutable $invoiceDueDate;
+    public CarbonImmutable $referenceDate;
+    public int $elapsedDays;
+    public float $monthlyInterestRate;
+    public float $totalInterestPercentage;
+    public float $totalInterest;
+
+
+    // Constructor and methods...
+}
+```
+
+
+This object replaces the array, providing:
+
+
+- Type safety
+- IDE auto-completion
+- Clear domain representation with a name
+- Easier static analysis and refactoring
+
+
+We update the controller to instantiate and return this object instead of an array.
+
+
+## Serialization Considerations
+
+
+When returning objects as JSON responses, PHP serializes public properties as-is, which may not match desired key names or formats.
+
+
+To control serialization, implement a method like `toArray()` that returns the desired structure:
+
+
+```php
+public function toArray(): array
+{
+    return [
+        'invoice_due_date' => $this->invoiceDueDate->toDateString(),
+        'reference_date' => $this->referenceDate->toDateString(),
+        'elapsed_days' => $this->elapsedDays,
+        'monthly_interest_rate' => $this->monthlyInterestRate,
+        'total_interest_percentage' => $this->totalInterestPercentage,
+        'total_interest' => $this->totalInterest,
+    ];
+}
+```
+
+
+Use this method when returning JSON to maintain a clear boundary between internal representation and external API.
+
+
+## Benefits of Using Objects
+
+
+- Objects provide explicit structure and naming.
+- They enable type enforcement and static analysis.
+- They improve code readability and maintainability.
+- They serve as boundaries within your system, making refactoring safer and easier.
+- IDEs can find usages and provide better navigation.
+
+
+## Summary
+
+
+- Associative arrays are flexible but lack structure and type safety.
+- Using objects as pseudo-structs improves code quality and developer experience.
+- Domain invariants ensure illegal states are impossible within your business logic.
+- Serialization strategies help separate internal representation from external API.
+- This approach leads to more defensive, predictable, and maintainable code.
+
+
+I hope you enjoyed this lesson and are finding the course valuable. See you in the next one. Bye-bye.
+
+
+
+
+Rich Objects And Data Bags
+Welcome back. In the last lesson, we spoke a little bit about pseudo types and learned that when we have structured data—when we know what the data shape looks like—we can use objects instead of arrays to gain several benefits.
+
+
+First, we can enforce the data shape in the way we want, not only when generating the data or instantiating the object, but most importantly when consuming it. Our consumers know what the data looks like, and it is enforced by PHP itself. We can enforce types, and one of the most important benefits is that by giving something a name, it becomes a concept within our domain. We saw this with an invoice interest simulation.
+
+
+In this lesson, we'll jump into the code and look at some improvements we could make to the class, maybe even add some immutability.
+
+
+## Refactoring the Invoice Interest Simulation Class
+
+
+Starting with the class from the last lesson, let's rerun our tests to make sure everything is okay—and it is.
+
+
+Looking at the class, it feels like a bag of data. Sometimes that's exactly what you want, especially when transferring data between contexts. These are called data transfer objects (DTOs). But in this example, we can limit how much data it takes and move some of the data into behavior.
+
+
+Looking at the structure, we have many properties. Which are absolutely necessary to calculate the interest for an invoice, and what data could be methods instead? For example, the monthly interest rate and dates are obviously needed, but things like elapsed days, total interest, and total interest percentage could be methods.
+
+
+Let's refactor:
+
+
+- Remove some properties but keep them temporarily to know which methods to add.
+- Add a method `elapsedDays()` that returns the difference in days between the invoice due date and the reference date.
+- Add a private method `dailyInterestRate()` that returns the monthly interest rate divided by 30.
+- Add a method `totalInterestPercentage()` that returns the elapsed days multiplied by the daily interest rate.
+- Add a method `totalInterest()` that returns the invoice total multiplied by the total interest percentage.
+
+
+Here is an example of the private method:
+
+
+```php
+private function dailyInterestRate(): float
+{
+    return $this->monthlyInterestRate / 30;
+}
+```
+
+
+And the `totalInterestPercentage` method:
+
+
+```php
+public function totalInterestPercentage(): float
+{
+    return $this->elapsedDays() * $this->dailyInterestRate();
+}
+```
+
+
+After refactoring, update the controller to remove the now-unnecessary properties and use the new methods.
+
+
+## Debugging Tests and Exception Handling
+
+
+When running tests, you might find that notifications are not sent or assertions fail without clear errors. This can happen because exceptions are caught by Laravel's exception handler and don't show up in tests.
+
+
+To debug, you can disable exception handling in your test by adding:
+
+
+```php
+$this->withoutExceptionHandling();
+```
+
+
+This will expose the actual error. For example, you might see an error like:
+
+
+> Invoice total must be of type float, string given.
+
+
+Casting the invoice total to float fixes this issue.
+
+
+## Limiting Object Instantiation with Private Constructor and Static Factory
+
+
+The class is generic and could be instantiated anywhere. To limit this, make the constructor private:
+
+
+```php
+private function __construct(...)
+{
+    // constructor logic
+}
+```
+
+
+This means the class can only be instantiated from within itself, typically via static factory methods.
+
+
+Add a static factory method to instantiate from an invoice:
+
+
+```php
+public static function fromInvoice(Invoice $invoice, float $monthlyInterestRate, Carbon $referenceDate): self
+{
+    return new self(
+        $monthlyInterestRate,
+        $invoice->dueDate,
+        $referenceDate,
+        (float) $invoice->totalAmount
+    );
+}
+```
+
+
+This guarantees that the object can only be created through this method, ensuring consistency.
+
+
+Update tests and consumers to use `fromInvoice()` instead of the constructor.
+
+
+## Coupling to Invoice and Future Refactoring
+
+
+Instead of passing the due date and total amount separately, you can store the entire invoice as a private property:
+
+
+```php
+private Invoice $invoice;
+```
+
+
+This simplifies the class and keeps the invoice data encapsulated.
+
+
+If in the future you want the object to be more generic (not just for invoices), you can add other static constructors without refactoring consumers, thanks to the static factory pattern.
+
+
+## When to Use Static Constructors
+
+
+Should you always use static constructors? It depends.
+
+
+- If you have a simple object and can keep track of where it's instantiated, you might not need it.
+- For more generic objects instantiated in many places, static constructors provide a predictable boundary and make refactoring easier.
+
+
+Think of it like language or recipes: you don't use every word or recipe all the time, but knowing your options helps you choose the right tool for the situation.
+
+
+Try using static constructors in your projects. If it doesn't fit, it's easy to undo early on. Introducing them later when an object is instantiated in many places is harder.
+
+
+## Summary
+
+
+- Refactor data-heavy objects by moving derived data into methods.
+- Use private constructors and static factory methods to control instantiation.
+- Static constructors act as boundaries and make refactoring easier.
+- Be mindful of coupling and encapsulation.
+- Use exception handling tools like `withoutExceptionHandling()` to debug tests.
+- Choose patterns based on your project's complexity and needs.
+
+
+I hope you enjoyed this lesson. See you in the next one. Bye-bye.
+
+
+
+
+Writing Our Own Immutable Objects
+
+
+On this lesson, we're revisiting immutability and exploring how to create our own immutable objects or make existing objects immutable.
+
+
+We're working with our invoice interest simulation example. I've added a feature that sends notifications with extra options showing what a simulation would look like with higher interest rates. For example, if the user passes a 2% monthly interest rate, the notification will show 2%, then 3%, 4%, and 5% for subsequent iterations.
+
+
+However, there's a subtle bug: the monthly interest rate property on the object is being mutated during each iteration, causing incorrect values to accumulate.
+
+
+To fix this, we clone the simulation object for each iteration and update the monthly interest rate on the clone, preserving immutability of the original object.
+
+
+Next, we make the `monthlyInterestRate` property read-only using PHP's `readonly` keyword. This ensures once the object is instantiated, its properties cannot be changed.
+
+
+```php
+readonly float $monthlyInterestRate;
+```
+
+
+Trying to modify a read-only property results in an error.
+
+
+Since objects are passed by reference in PHP, if a read-only property holds a mutable object (like an Eloquent model or a mutable Carbon instance), the internal state of that object can still be changed without violating immutability of the parent object.
+
+
+To prevent this, replace mutable dependencies with immutable versions, such as using `CarbonImmutable` instead of `Carbon`.
+
+
+```php
+use Carbon\CarbonImmutable;
+```
+
+
+Immutable objects return new instances when modified, ensuring predictability.
+
+
+You can also declare the entire class as readonly, making all its properties immutable.
+
+
+```php
+readonly class InvoiceInterestSimulation
+{
+    // properties
+}
+```
+
+
+### When to Use `readonly`
+
+
+I recommend making new classes immutable by default using `readonly`. It adds zero cost and many benefits. If you later need mutability, you can remove the keyword.
+
+
+Exceptions include:
+
+
+- Eloquent models, which are designed to be mutable.
+- Classes with fluent APIs where immutability may complicate usage.
+
+
+For existing classes, avoid making them readonly unless you have excellent test coverage and are confident in the changes.
+
+
+### Summary
+
+
+- Use `readonly` to make properties or entire classes immutable.
+- Be aware that immutability of an object does not guarantee immutability of its dependencies.
+- Use immutable dependencies like `CarbonImmutable` to ensure full immutability.
+- Clone objects to avoid mutating original instances.
+- Prefer immutability for new classes; be cautious when changing existing ones.
+
+
+I hope you enjoyed this lesson, and I'll see you in the next one. Bye-bye.
+
+
+
+
+Value Objects
+Welcome back. It is finally time for us to talk a little bit about design patterns. The first one we're going to discuss is value objects.
+
+
+To be fair, value objects are super, super simple. They have a few qualities.
+
+
+The first quality is that they are immutable. Once we have instantiated a value object, we cannot change its contents.
+
+
+The second quality is that they do not have an identity. Think about something like an invoice or a payment as Eloquent models. They have an ID, which is their identifier, and you can correlate them using that ID. You can also check whether invoice A is invoice B by checking whether they have the same identifier. Value objects do not have identity. Instead, we compare them using values.
+
+
+Value object A is equal to value object B if they have the same values.
+
+
+Additionally, value objects should be both small and self-validating. That is, we should not be able to instantiate a value object with invalid state.
+
+
+Finally, value objects can have behavior that operates on their own data.
+
+
+A good simple example of a value object is an email. You have rules when instantiating an email, for example, it might require an at sign or a domain extension. They do not have identity. Email A is equal to email B if they hold the same internal value. You can also have some behavior on top of that, like methods to get the username or the domain.
+
+
+Another good example is a money object. It's a very small object that can be full of behavior—you can add money on top of it—and it is also self-validating.
+
+
+## Creating a Money Value Object
+
+
+Let's jump into the code and see how we could create our very own value object.
+
+
+I created a `Money` class and a corresponding test. Money is a good example because it is common and we deal with money frequently in applications.
+
+
+The first thing we know is that these objects are immutable, so let's add the `readonly` keyword.
+
+
+Second, they must hold some internal state. In this case, we want to hold an amount of money. For this example, we'll use an integer and call it `amountInCents`. We always store monetary values in cents internally.
+
+
+In our invoice model, monetary amounts are stored as decimals (major units, e.g., dollars). For example, `$10.15` represents 10 dollars and 15 cents. This is not compatible with storing money as cents internally, so we need a way to convert between these formats.
+
+
+Let's create a static constructor method called `fromMajor` that takes an `int`, `float`, or `string` representing the major amount and returns an instance of `Money`.
+
+
+```php
+class Money
+{
+    public readonly int $amountInCents;
+
+
+    private function __construct(int $amountInCents)
+    {
+        $this->amountInCents = $amountInCents;
+    }
+
+
+    public static function fromMajor(int|float|string $amount): self
+    {
+        $amountFloat = (float) $amount;
+        $amountInCents = (int) round($amountFloat * 100);
+        return new self($amountInCents);
+    }
+}
+```
+
+
+In the tests, we create instances of `Money` from different types:
+
+
+- Integer: `10`
+- Float: `10.50`
+- String: `"10.19"`
+
+
+Though the example accepts multiple types, in real life, it's recommended to narrow this down to as few types as possible.
+
+
+When running tests, we ensure the conversion to cents works correctly, including edge cases like `10.994` which rounds to `1099` cents.
+
+
+## Self-Validation
+
+
+Value objects should be self-validating. Let's add validation to ensure the amount is greater than zero.
+
+
+```php
+private function __construct(int $amountInCents)
+{
+    if ($amountInCents <= 0) {
+        throw new InvalidArgumentException('Amount needs to be greater than zero.');
+    }
+    $this->amountInCents = $amountInCents;
+}
+```
+
+
+We add tests to confirm that zero or negative values throw an `InvalidArgumentException`.
+
+
+## Adding Behavior
+
+
+Since we store values internally as cents, when displaying the amount to users, we want to show the major amount (dollars) rather than cents. We also want to avoid scattering formatting logic throughout the app.
+
+
+Let's add methods to the `Money` class for this behavior.
+
+
+```php
+public function major(): float
+{
+    return $this->amountInCents / 100;
+}
+
+
+public function formattedMajor(string $currency = 'USD'): string
+{
+    $formatter = new \NumberFormatter('en_US', \NumberFormatter::CURRENCY);
+    return $formatter->formatCurrency($this->major(), $currency);
+}
+```
+
+
+Tests verify that calling `major()` returns a float like `10.99`, and `formattedMajor()` returns a formatted string like `$10.99`.
+
+
+You can change the currency code to format for different locales, e.g., `"BRL"` for Brazil.
+
+
+## Encapsulation of Internal State
+
+
+Currently, `amountInCents` is public and readonly, meaning it cannot be changed but can be accessed directly. This can cause problems if you want to change how money is stored internally later.
+
+
+To avoid this, make `amountInCents` private and provide a method to access it:
+
+
+```php
+private int $amountInCents;
+
+
+public function cents(): int
+{
+    return $this->amountInCents;
+}
+```
+
+
+Update all usages of `amountInCents` in tests and code to use the `cents()` method.
+
+
+This encapsulation gives you freedom to change internal storage without breaking consumers, as long as the public API remains consistent.
+
+
+## Summary
+
+
+- Value objects are immutable and compared by value, not identity.
+- They should be small and self-validating.
+- They can contain behavior related to their data.
+- Encapsulate internal state to allow flexibility in implementation.
+- Use static constructors to handle different input formats.
+- Add methods for common behaviors like formatting.
+
+
+In the next lesson, we'll build on this by adding extra behavior and see how to plug value objects into Eloquent models. Laravel supports this natively, making it easy to integrate value objects with your models.
+
+
+See you in the next lesson. Bye.
+
+
+
+
+Cooperation Between Value Objects
+On the last lesson, we had a great introduction to value objects, and in this lesson, we're going to continue building on that. We'll also introduce a new value object, see how different value objects can interact, and refactor some of our code to take advantage of these richer objects.
+
+
+## Introducing the Interest Rate Value Object
+
+
+The first thing you might notice is a new value object called `InterestRate`. We have a few tests for it:
+
+
+- Creating an interest rate from a percentage.
+- Getting a decimal representation.
+- Getting a percentage representation.
+- Adding interest to an existing interest rate, for example, adding 30% to 20% to get 50%.
+
+
+The `InterestRate` class is straightforward. It has static constructors and formatting methods. The internal representation is private, and we expose methods to get values, giving us flexibility to change internals later.
+
+
+The class is immutable, so the `add` method returns a new instance.
+
+
+## Refactoring Invoice Interest Simulation to Use InterestRate
+
+
+Next, we refactor the `InvoiceInterestSimulation` class and its tests to use the `InterestRate` value object instead of plain floats.
+
+
+We update the constructor to accept an `InterestRate` instance, created via the static `fromDecimal` method.
+
+
+When running tests, we encounter an error because we're trying to add an `InterestRate` object to a float. To fix this, we ensure both operands are value objects.
+
+
+For example, when adding interest, we use:
+
+
+```php
+$interestRate->add(InterestRate::fromDecimal($extraInterest));
+```
+
+
+Similarly, when calculating the daily interest rate, we use the decimal representation from the `InterestRate` object.
+
+
+## Handling Equality and Serialization
+
+
+We run into issues when comparing objects with floats in tests. Since value objects are compared by their internal values, we implement an `equals` method in `InterestRate`:
+
+
+```php
+public function equals(InterestRate $other): bool
+{
+    return $this->decimal() === $other->decimal();
+}
+```
+
+
+This allows us to compare two different `InterestRate` instances by their decimal values.
+
+
+Regarding serialization, PHP's testing tools (like PHPUnit) may not know how to serialize value objects. We can implement PHP's `Serializable` interface in `InterestRate`:
+
+
+```php
+public function serialize(): string
+{
+    return (string) $this->decimal();
+}
+
+
+public function unserialize($data): void
+{
+    $this->decimal = (float) $data;
+}
+```
+
+
+However, this can feel too magical. It's often better to be explicit and use methods like `decimal()` or `percentage()` when serializing or comparing.
+
+
+## Applying Interest to Money Value Object
+
+
+Next, we explore applying interest to monetary values.
+
+
+We add a test in `MoneyTest` to apply interest:
+
+
+- Create a `Money` instance with $50.
+- Apply 10% interest using the `InterestRate` object.
+- Expect the result to be $55.
+
+
+We implement the `applyInterest` method in the `Money` class:
+
+
+```php
+public function applyInterest(InterestRate $interestRate): self
+{
+    $newAmount = $this->amountInCents + (int) ($this->amountInCents * $interestRate->decimal());
+    return new self($newAmount);
+}
+```
+
+
+This returns a new `Money` instance with the interest applied.
+
+
+## Summary
+
+
+- Introduced the `InterestRate` value object with immutability and rich behavior.
+- Refactored code to use `InterestRate` instead of primitive floats.
+- Implemented equality checks for value objects.
+- Discussed serialization concerns and explicit value access.
+- Added behavior to `Money` to apply interest using `InterestRate`.
+- Created a more expressive and maintainable API by combining these value objects.
+
+
+In the next lesson, we'll replace primitives in the invoice interest simulation with these richer objects and have our invoice model return a richer money object.
+
+
+I hope you enjoyed this lesson, and I'll see you in the next one. Bye.
+
+
+
+
+Value Objects With Eloquent
+Let's explore how to use value objects with Eloquent, specifically how to instruct Eloquent to cast a property into a richer object. This process is straightforward and involves creating a custom cast class.
+
+
+## Creating a Custom Cast Class
+
+
+We start with a simple test ensuring that the `total_paid` property is cast to a `Money` object. Running this test initially fails because Eloquent doesn't know how to cast the property yet.
+
+
+To fix this, create a custom cast class using Artisan:
+
+
+```bash
+php artisan make:cast MoneyCast
+```
+
+
+This generates a `MoneyCast` class implementing the `CastAttributes` interface, which requires two methods:
+
+
+- `get($model, $key, $value, $attributes)`: Converts the raw database value into the richer object.
+- `set($model, $key, $value, $attributes)`: Converts the richer object back into a format the database understands.
+
+
+## Implementing the Cast Methods
+
+
+In the `get` method, you can convert the raw decimal value into a `Money` object:
+
+
+```php
+public function get($model, string $key, $value, array $attributes)
+{
+    return Money::fromMajor($value);
+}
+```
+
+
+In the `set` method, handle both the case where the value is already a `Money` object or a primitive, to maintain backward compatibility:
+
+
+```php
+public function set($model, string $key, $value, array $attributes)
+{
+    if ($value instanceof Money) {
+        return $value->major();
+    }
+
+
+    return $value;
+}
+```
+
+
+## Registering the Cast in the Model
+
+
+In your Eloquent model, specify the cast for the property:
+
+
+```php
+protected $casts = [
+    'total_amount' => MoneyCast::class,
+];
+```
+
+
+Eloquent will now automatically cast `total_amount` to and from the `Money` object.
+
+
+## Testing and Handling Edge Cases
+
+
+After implementing the cast, rerun your tests to ensure the property is correctly cast. You might encounter errors when saving models if Eloquent doesn't know how to serialize the `Money` object. The `set` method in your cast class handles this by converting the `Money` object back to a primitive.
+
+
+If your IDE shows incorrect type hints (e.g., expecting a float instead of a `Money` object), you can generate helper files or add type hints manually to improve static analysis.
+
+
+## Working with Money Objects in Tests
+
+
+When testing, ensure you compare the `Money` object correctly. For example:
+
+
+```php
+$this->assertEquals(Money::fromMajor(100), $invoice->total_amount);
+```
+
+
+If you have methods expecting primitive types (like floats), you may need to call methods like `major()` on the `Money` object to extract the primitive value.
+
+
+## Improving the Money Object API
+
+
+You can add expressive methods to your `Money` class, such as:
+
+
+```php
+public function calculateInterest(float $rate): self
+{
+    // Calculate interest and return a new Money instance
+}
+
+
+public function add(self $other): self
+{
+    // Add amounts and return a new Money instance
+}
+```
+
+
+This allows for clearer and more maintainable code when performing operations on money values.
+
+
+## Handling Zero Values
+
+
+Sometimes you need to allow zero values (e.g., coupons or discounts). Adjust your `Money` class and tests to accept zero amounts where appropriate, and create separate value objects if you want to enforce non-zero constraints in other contexts.
+
+
+## Maintaining Backward Compatibility
+
+
+If you have an existing application passing primitives and richer types, maintain both code paths in your cast class to avoid breaking changes. Use assertions or checks to ensure the value is of the expected type during development.
+
+
+## Summary
+
+
+<blockquote>
+Casting properties into richer value objects with Eloquent is simple: create a custom cast class implementing `CastAttributes`, define how to get and set the property, and register the cast in your model.
+</blockquote>
+
+
+This approach improves code expressiveness and safety while maintaining compatibility with existing code. As you refactor or add new features, consider using value objects to represent domain concepts clearly.
+
+
+I hope you enjoyed this lesson, and I'll see you in the next one.
+
+
+
+
+Phpstan: An Introduction
+Let's take a quick break from coding and patterns and talk a little bit about tooling. The tool I want to start with is PHPStan.
+
+
+## Introduction to PHPStan
+
+
+PHPStan is a static analysis tool.
+
+
+<blockquote>Static analysis is a way to analyze your code at static time without actually executing it.</blockquote>
+
+
+PHPStan allows you to find bugs and detect things that shouldn't be happening in your application without running the code. It is one of my favorite tools in PHP because it is super convenient. You can run it in Continuous Integration (CI) just before your tests, for example. It also supercharges the PHP type system.
+
+
+For example, PHP does not support generics by default, but it does support generics through PHPStan. PHP does not support typed arrays, but PHPStan supports them. When it comes to associative arrays in PHP, we cannot assert that they have a given shape, but PHPStan can do that as well.
+
+
+The easiest way to explain PHPStan is to show some code and go through it.
+
+
+## Installing and Running PHPStan
+
+
+First, install PHPStan using Composer:
+
+
+```bash
+composer require phpstan/phpstan --dev
+```
+
+
+Now, I've created a file called `PHPStan.php` under the `app` directory as a playground.
+
+
+Here's a simple example:
+
+
+```php
+<?php
+
+
+echo "We are here";
+return;
+```
+
+
+If you run this file, you should see "We are here".
+
+
+To run PHPStan from the CLI, use the following command:
+
+
+```bash
+vendor/bin/phpstan analyse app/PHPStan.php
+```
+
+
+At first, no rules are detected because you need to specify a level. For example:
+
+
+```bash
+vendor/bin/phpstan analyse app/PHPStan.php --level=5
+```
+
+
+PHPStan will then find errors, such as dead code after a return statement. Remove the return statement and rerun PHPStan to get a clean result.
+
+
+Running this command all the time can be annoying, so let's create a configuration file.
+
+
+## PHPStan Configuration
+
+
+Create a file called `phpstan.neon` at the root of your project with the following content:
+
+
+```yaml
+parameters:
+  paths:
+    - app/PHPStan.php
+  level: 5
+```
+
+
+Now, running:
+
+
+```bash
+vendor/bin/phpstan
+```
+
+
+will use this configuration automatically.
+
+
+## Catching Parameter Type Errors
+
+
+Imagine you're working on a hotfix and accidentally invert the order of parameters in a class constructor. For example, the `Invoice` class expects a `Money` value object as the first parameter and a recipient string as the second, but you pass them the other way around.
+
+
+Your IDE might warn you, but you can still commit and push this code. Running PHPStan will catch this error early by telling you that the first parameter is incorrect (expecting a `Money` instance but got a string) and the second parameter is also incorrect.
+
+
+This helps catch bugs very early, especially in CI pipelines.
+
+
+## PHPStan's Type Features
+
+
+PHPStan enhances PHP's type system with features like type arrays and array shapes.
+
+
+### Type Arrays
+
+
+Consider an array of `Invoice` objects:
+
+
+```php
+/** @var Invoice[] $invoices */
+$invoices = [
+    new Invoice('Mateos'),
+    new Invoice('Jeffrey'),
+    new Invoice('Taylor'),
+];
+```
+
+
+And a function that emails invoices:
+
+
+```php
+function emailInvoices(array $invoices): void
+{
+    foreach ($invoices as $invoice) {
+        echo "Sending invoice to {$invoice->recipient}\n";
+    }
+}
+```
+
+
+If you mistakenly pass an array of recipients (strings) instead of invoices, the code will fail at runtime.
+
+
+PHPStan relies heavily on doc blocks to understand types. You can specify the expected array type like this:
+
+
+```php
+/**
+ * @param Invoice[] $invoices
+ */
+function emailInvoices(array $invoices): void
+{
+    // ...
+}
+```
+
+
+This will cause PHPStan to complain if you pass the wrong type.
+
+
+There is also a simpler syntax using `list`:
+
+
+```php
+/**
+ * @param list<Invoice> $invoices
+ */
+function emailInvoices(array $invoices): void
+{
+    // ...
+}
+```
+
+
+The difference is that `list<Invoice>` expects an ordered, pure array, while `Invoice[]` only requires integer keys but not necessarily ordered.
+
+
+### Array Shapes
+
+
+PHPStan can also validate the shape of associative arrays.
+
+
+For example, consider a configuration array:
+
+
+```php
+$config = [
+    'host' => 'localhost',
+    'username' => 'root',
+];
+```
+
+
+And a function that uses it:
+
+
+```php
+function printConfig(array $config): void
+{
+    echo $config['host'];
+    echo $config['username'];
+}
+```
+
+
+If you forget the `username` key, PHP will issue a warning but not crash.
+
+
+You can specify the expected array shape in a doc block:
+
+
+```php
+/**
+ * @param array{host: string, username: string} $config
+ */
+function printConfig(array $config): void
+{
+    // ...
+}
+```
+
+
+PHPStan will then complain if the array is missing keys or has incorrect types.
+
+
+You can also mark keys as optional:
+
+
+```php
+/**
+ * @param array{host: string, username?: string} $config
+ */
+function printConfig(array $config): void
+{
+    if (isset($config['username'])) {
+        echo $config['username'];
+    }
+}
+```
+
+
+At higher PHPStan levels, it will warn if you access keys that might not exist without checking.
+
+
+### Combining Type Arrays and Array Shapes
+
+
+If you receive multiple configs, you can combine type arrays and array shapes:
+
+
+```php
+/**
+ * @param array<int, array{host: string, username: string}> $configs
+ */
+function processConfigs(array $configs): void
+{
+    foreach ($configs as $config) {
+        printConfig($config);
+    }
+}
+```
+
+
+Or using the square bracket syntax:
+
+
+```php
+/**
+ * @param array{host: string, username: string}[] $configs
+ */
+```
+
+
+## IDE Integration and Autocompletion
+
+
+Modern IDEs like PHPStorm understand PHPStan's type annotations and provide better autocompletion and navigation.
+
+
+For example, if you type `$invoice->recipient`, your IDE will autocomplete and allow you to jump to the definition of the `Invoice` class and its methods.
+
+
+## PHPStan Levels and Strictness
+
+
+PHPStan has different levels of strictness. For example, at level 5, it does not require all arrays to have detailed type annotations. At level 6 and above, it enforces stricter typing, such as requiring doc blocks for arrays.
+
+
+You can adjust the level in your `phpstan.neon` configuration:
+
+
+```yaml
+parameters:
+  level: 6
+```
+
+
+Higher levels catch more issues but require more detailed annotations.
+
+
+## Summary
+
+
+PHPStan is a powerful static analysis tool that:
+
+
+- Finds bugs without running code
+- Enhances PHP's type system with generics, typed arrays, and array shapes
+- Integrates with IDEs for better autocompletion
+- Can be configured with a `phpstan.neon` file
+- Supports different levels of strictness to fit your project's needs
+
+
+In future lessons, we'll cover PHPStan generics and integration with Flare for error reporting.
+
+
+I hope you enjoyed this lesson and I'll see you in the next video. Bye.
+
+
+
+
+Phpstan: Generics And Class Strings
+Welcome back. Let's keep working with PHPStan and see how we can implement generics using PHPStan. Let's jump into the code.
+
+
+Here we have our PHPStan playground file. The only change I made since the last lesson was reverting the PHPStan level back to 5 in the PHPStan Neon configuration. Running PHPStan now shows everything is green.
+
+
+I also added a new class called `Collection`, which we'll use for this lesson.
+
+
+Let's write something basic: we'll create a collection of invoices and add two invoices to it.
+
+
+```php
+$invoices = new Collection();
+$invoices->add(new Invoice(Money::fromMajor(100), 'Matteas'));
+$invoices->add(new Invoice(Money::fromMajor(300), 'Jeffrey'));
+```
+
+
+Then, we'll perform an operation on these invoices, like iterating over them and echoing the recipient.
+
+
+```php
+$invoices->each(function (Invoice $invoice) {
+    echo $invoice->recipient;
+});
+```
+
+
+The `each` method expects a callable and returns nothing. We implement it by iterating over the items and passing each to the callback.
+
+
+Running PHPStan shows the expected output.
+
+
+However, nothing stops us from adding a `Money` instance to the invoice collection:
+
+
+```php
+$invoices->add(Money::fromMajor(500));
+```
+
+
+This will cause a runtime error because the collection expects invoices, but PHPStan doesn't catch this at static analysis.
+
+
+Ideally, we'd like to know ahead of time that adding a `Money` instance to an invoice collection is incorrect. We can achieve this using generics with PHPStan.
+
+
+## Implementing Generics with PHPStan
+
+
+Let's add a docblock to the `Collection` class:
+
+
+```php
+/**
+ * @template T
+ */
+class Collection
+{
+    /** @var array<T> */
+    private array $items;
+
+
+    /**
+     * @param array<T> $items
+     */
+    public function __construct(array $items = [])
+    {
+        $this->items = $items;
+    }
+
+
+    /**
+     * @param T $item
+     */
+    public function add($item): void
+    {
+        $this->items[] = $item;
+    }
+
+
+    /**
+     * @param callable(T): void $callback
+     */
+    public function each(callable $callback): void
+    {
+        foreach ($this->items as $item) {
+            $callback($item);
+        }
+    }
+}
+```
+
+
+Here, `@template T` declares a generic type parameter `T`. We use `T` to type the `$items` array, the `add` method parameter, and the callable parameter in `each`.
+
+
+Now, when we instantiate the collection, we specify the type:
+
+
+```php
+/** @var Collection<Invoice> */
+$invoices = new Collection();
+```
+
+
+Running PHPStan now catches errors if we try to add a `Money` instance to this collection, because it expects only `Invoice` instances.
+
+
+If we change the generic type to `Money` and try to add an `Invoice`, PHPStan will also report an error.
+
+
+## Type Safety in Callbacks
+
+
+For the `each` method, we also specify that the callable receives an argument of type `T` and returns void. PHPStan will check that the callback matches this signature.
+
+
+For example, if the collection is of `Invoice`, passing a callback expecting a `Money` instance will cause a PHPStan error.
+
+
+## Narrowing Generic Types
+
+
+We can also constrain the generic type to a specific class:
+
+
+```php
+/**
+ * @template T of Invoice
+ */
+class Collection
+{
+    // ...
+}
+```
+
+
+This ensures that `T` must be a subtype of `Invoice`. Trying to instantiate `Collection<Money>` will cause a PHPStan error.
+
+
+## Summary
+
+
+- We created a generic `Collection` class using PHPStan's `@template` annotations.
+- We typed properties, constructor parameters, methods, and callbacks with the generic type `T`.
+- Specifying the generic type when instantiating the collection enables PHPStan to catch type errors early.
+- We can constrain generic types to subclasses for stricter type safety.
+- This approach improves static analysis and helps prevent runtime errors.
+
+
+Before moving on, take some time to experiment with PHPStan generics. Write new files, create collections with different types, and run PHPStan to see how it helps catch errors early.
+
+
+I hope you enjoyed this lesson, and I'll see you in the next one. Bye.
+
+
+
+
+Phpstan: Edge Cases, Multi Type Generics, And More
+To wrap up PHPStan, let's explore some edge cases, including how to handle multiple generic types and other useful functionalities I use daily.
+
+
+## Working with Generics and Collections
+
+
+Laravel's Eloquent Collections implement generics with a key type (`TKey`) that can be an integer or string, and a value type (`TValue`). This ensures collections are properly typed and you can pass generic types around safely.
+
+
+## Creating a Generic Map Class
+
+
+Consider a simple `Map` class that accepts an associative array with keys and values. Initially, you might allow any value, but you can restrict this by adding generics:
+
+
+```php
+/**
+ * @template TKey of array-key
+ * @template TValue
+ */
+class Map
+{
+    /** @var array<TKey, TValue> */
+    private array $items;
+
+
+    /**
+     * @param array<TKey, TValue> $items
+     */
+    public function __construct(array $items)
+    {
+        $this->items = $items;
+    }
+
+
+    /**
+     * @param TKey $key
+     * @return TValue
+     */
+    public function get($key)
+    {
+        return $this->items[$key];
+    }
+
+
+    /**
+     * @param TKey $key
+     * @param TValue $value
+     */
+    public function set($key, $value): void
+    {
+        $this->items[$key] = $value;
+    }
+}
+```
+
+
+You can then instantiate it with specific types:
+
+
+```php
+$map = new Map<string, string>(['name' => 'Matteas', 'age' => '27']);
+```
+
+
+PHPStan might have trouble inferring types when instantiating generics directly, but you can enforce types via method signatures or helper functions.
+
+
+## Handling Enums and Literal Types
+
+
+When processing raw data, such as webhook payloads, you might want to hydrate values into enums. PHPStan can help by defining array shapes and expected string values, even if the actual enum isn't used directly.
+
+
+For example, define a shape for a status field:
+
+
+```php
+/**
+ * @param array{status: string} $data
+ */
+function processWebhook(array $data): void
+{
+    // ...
+}
+```
+
+
+You can also use `value-of` to restrict strings to specific enum cases:
+
+
+```php
+/**
+ * @param value-of<PaymentStatus> $status
+ */
+function handlePaymentStatus(string $status): void
+{
+    // ...
+}
+```
+
+
+## Using Constant Arrays for Types
+
+
+If you have constants instead of enums, you can define a constant array and use `key-of` and `value-of` to restrict accepted keys and values:
+
+
+```php
+const PAYMENT_METHODS = [
+    'stripe' => 'Stripe',
+    'bank_transfer' => 'Bank Transfer',
+];
+
+
+/**
+ * @param key-of<typeof PAYMENT_METHODS> $method
+ */
+function processPayment(string $method): void
+{
+    // ...
+}
+```
+
+
+This helps catch typos and invalid values at static analysis time.
+
+
+## Literal Types for Method Parameters
+
+
+You can restrict function parameters to specific string literals using PHPDoc:
+
+
+```php
+/**
+ * @param 'get'|'post'|'put'|'patch'|'delete' $method
+ */
+function makeRequest(string $method, int $id): void
+{
+    // ...
+}
+```
+
+
+This ensures only valid HTTP methods are accepted.
+
+
+## Class String Types
+
+
+When passing fully qualified class names as strings, you can type-hint them as `class-string` with an optional subtype constraint:
+
+
+```php
+/**
+ * @param class-string<PaymentProcessor> $processorClass
+ */
+function processPayment(string $processorClass): void
+{
+    // ...
+}
+```
+
+
+PHPStan will verify that the string corresponds to a class implementing `PaymentProcessor`.
+
+
+## Summary
+
+
+<blockquote>
+PHPStan supports advanced typing features such as generics, literal types, enum value restrictions, and class-string types, enabling precise static analysis and catching errors early.
+</blockquote>
+
+
+While you may only use a fraction of PHPStan's capabilities, these features help make your code more predictable and robust. Use generics to type collections and maps, literal types to restrict accepted values, and class-string types to validate class names passed as strings.
+
+
+I hope you enjoyed this lesson, and I'll see you in the next one.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Phpstan: Integrating With Laravel
+Now that we've explored PHPStan and learned how to use it, it's time to integrate it with Laravel. By default, PHPStan has a hard time working with Laravel due to its magic, so we'll use a package called Larastan. Larastan is a PHPStan extension that bridges the gap between Laravel and PHPStan.
+
+
+## Setting Up Larastan
+
+
+First, ensure your tests are passing by running PHPStan and your test suite. Then, follow the Larastan installation instructions by requiring the package and adjusting your PHPStan configuration.
+
+
+Update your PHPStan config to scan the entire `app` directory, not just PHP files. Also, add the Larastan extension to PHPStan's config to enable Laravel-specific analysis.
+
+
+Run PHPStan on your project. You might see many errors initially. To manage this, start with a lower level (e.g., level 1 or 2) and gradually increase the level as you fix errors. Most applications find a sweet spot around level 5 or 6.
+
+
+## Understanding and Fixing Common Errors
+
+
+Many errors relate to Laravel's dynamic features, especially Eloquent relationships. PHPStan needs explicit context to understand these relations.
+
+
+### Adding Generics to Eloquent Relationships
+
+
+Add PHPDoc annotations with generics to your model relationships to help PHPStan understand the types. For example, in a `User` model:
+
+
+```php
+/**
+ * @return \Illuminate\Database\Eloquent\Relations\HasOne<\App\Models\Team>
+ */
+public function team()
+{
+    return $this->hasOne(Team::class);
+}
+```
+
+
+Similarly, annotate other relationships in your models (`belongsTo`, `hasMany`, etc.) with the appropriate generic types.
+
+
+After adding these annotations, rerun PHPStan to see a significant reduction in errors.
+
+
+### Fixing Other Type Issues
+
+
+- Correct return types in methods and query scopes.
+- Add factory type hints for models using Laravel factories.
+- Use PHPDoc to specify return types for cast attributes and other properties.
+
+
+## Handling Complex Cases
+
+
+Some cases, like nested query scopes, can be difficult for PHPStan to analyze. You can instruct PHPStan to ignore specific lines using comments:
+
+
+```php
+// @phpstan-ignore-next-line
+```
+
+
+or
+
+
+```php
+// @phpstan-ignore-line
+```
+
+
+Use these sparingly when analysis is not feasible.
+
+
+## Upgrading PHPStan Level
+
+
+When upgrading to higher PHPStan levels (e.g., level 6), you may need to add more precise return type annotations, especially for arrays and builders.
+
+
+For example, annotate query scopes like this:
+
+
+```php
+/**
+ * @param \Illuminate\Database\Eloquent\Builder<\App\Models\Invoice> $query
+ * @return \Illuminate\Database\Eloquent\Builder<\App\Models\Invoice>
+ */
+public function scopeOverdue($query)
+{
+    // ...
+}
+```
+
+
+## Benefits of Using PHPStan with Larastan
+
+
+- Catches bugs early, including untested code.
+- Improves code quality by enforcing strict typing.
+- Helps document your codebase with explicit types.
+- Provides confidence when refactoring or upgrading.
+
+
+## Summary
+
+
+<blockquote>
+Larastan extends PHPStan to provide static analysis tailored for Laravel applications, requiring explicit type annotations on relationships, query scopes, and factories to reduce errors and improve code quality.
+</blockquote>
+
+
+By adding generics to relationships, typing query scopes, and properly annotating your code, you can significantly reduce PHPStan errors and catch bugs before shipping. Start at a lower level and gradually increase as you fix issues. Use ignore comments for complex cases where analysis isn't practical.
+
+
+I hope you found this lesson helpful and that you can leverage the power of PHPStan and Larastan in your Laravel projects. See you in the next lesson!
+
+
+
+
+Domain Invariants And Business Rules
+One important concept we've discussed is making illegal state unrepresentable. A good way to achieve this is by enforcing domain invariants.
+
+
+<blockquote>
+A domain invariant is a rule that must always be true within a given context.
+</blockquote>
+
+
+For example, in an e-commerce context, a canceled order can never be shipped. This rule is always valid and therefore a domain invariant. Similarly, in a calendar event system, the start time must always be before the end time.
+
+
+You might wonder how domain invariants differ from request validation. Validation is an application concern that happens early in the request lifecycle—when a request reaches a controller, validation runs before domain logic. This means validation can be skipped or forgotten.
+
+
+Domain invariants, on the other hand, are embedded in the core of your application and business rules, making illegal states impossible. For instance, a method to add a calendar event would validate that the start time is before the end time, ensuring invalid events cannot be added.
+
+
+## Example: Enforcing Currency Invariants in Money Class
+
+
+An improvement to our `Money` class is to accept a currency, represented as an enum:
+
+
+```php
+enum Currency
+{
+    case USD;
+    case EUR;
+}
+```
+
+
+By default, the currency is USD.
+
+
+We want to enforce the domain invariant that you cannot add money values of different currencies. For example, adding Euros to USD should not be allowed.
+
+
+In the `Money` class, we add a check in the `add` method:
+
+
+```php
+public function add(Money $other): self
+{
+    if ($this->currency !== $other->currency) {
+        throw new InvalidArgumentException(sprintf(
+            'Cannot add money with currency %s to currency %s',
+            $other->currency->name,
+            $this->currency->name
+        ));
+    }
+
+
+    // Addition logic here
+}
+```
+
+
+We write a test to ensure adding money with different currencies throws an exception.
+
+
+## Example: Enforcing Domain Invariants in Invoice Model
+
+
+In the `Invoice` model, we want to prevent paying an already paid or canceled invoice.
+
+
+We add a domain invariant in the `pay` method:
+
+
+```php
+public function pay(PaymentGateway $gateway): void
+{
+    if ($this->isPaid()) {
+        throw new DomainException('Invoice is already paid.');
+    }
+
+
+    // Payment logic here
+}
+```
+
+
+In the test, we attempt to pay an already paid invoice and expect a `DomainException`. We use a try-catch block to assert the exception message and ensure no payment notification is sent.
+
+
+## Custom Domain Exceptions
+
+
+To improve expressiveness, create custom exceptions for domain errors:
+
+
+```php
+class CouldNotPayInvoice extends RuntimeException
+{
+    public static function alreadyPaid(): self
+    {
+        return new self('Invoice is already paid.');
+    }
+}
+```
+
+
+Throw this exception in the `pay` method instead of a generic one.
+
+
+## Example: Prevent Deleting Clients with Invoices
+
+
+Suppose a business rule states that clients with invoices cannot be deleted.
+
+
+Override the `delete` method in the `Client` model:
+
+
+```php
+public function delete(): bool
+{
+    if ($this->invoices()->exists()) {
+        throw CouldNotDeleteClient::becauseHasInvoices();
+    }
+
+
+    return parent::delete();
+}
+```
+
+
+Create a custom exception `CouldNotDeleteClient` with a static constructor expressing the reason.
+
+
+## Summary
+
+
+- Domain invariants are rules that must always hold true within your business domain.
+- They differ from validation rules, which are context-dependent and happen earlier.
+- Enforce domain invariants within your domain model or business logic to prevent illegal states.
+- Use custom exceptions to make domain errors expressive and clear.
+- This approach ensures your application state remains consistent and valid, even if validation is bypassed.
+
+
+This simple but powerful concept helps make your code more robust and maintainable.
+
+
+I hope you enjoyed this lesson, and I'll see you in the next one. Bye.
+
+
+
+
+Automated Refactoring With Rector
+Rector is an automated refactoring tool made by Tomas Votruba, and honestly, it's pretty close to magic. You might think it doesn't actually refactor code for you automatically, but it does. It's one of my favorite PHP tools.
+
+
+The easiest way to understand Rector is to see it in action. Rector is a PHP tool that you can run on any PHP project to get instant upgrades or automated refactoring. It helps with PHP and framework upgrades, in-house framework migrations, and improving code quality to deliver features faster.
+
+
+You can try Rector online with a PHP snippet and a config file. Running it shows which rules were applied, such as adding return types automatically without human involvement.
+
+
+To use Rector locally, require it via Composer and run it with:
+
+
+```bash
+vendor/bin/rector
+```
+
+
+If no config file is found, Rector can generate one for you.
+
+
+The config file specifies which paths Rector should run on and which directories to exclude (like bootstrap, config, public, resources). It also defines Rector rules that dictate type coverage and code quality.
+
+
+Run Rector in dry-run mode with:
+
+
+```bash
+vendor/bin/rector process --dry-run
+```
+
+
+This shows which changes would be made without applying them.
+
+
+Rector has prebuilt rule sets for each PHP version. For example, running the PHP 8.4 set will automatically apply features introduced in PHP 8.4, like arrow functions and removing unnecessary parentheses.
+
+
+You can also use Rector to add generic return types to Laravel model relations and add extends annotations to model factories, improving IDE support and static analysis.
+
+
+Rector supports composing your own rules or using predefined sets. When a new PHP version is released, Rector ships a set for it, making it easy to upgrade your codebase.
+
+
+For PHPUnit, Rector can convert annotations into attributes, update data providers, and more, saving a lot of manual work.
+
+
+My suggestion is to start with the least number of rules and add more incrementally, ideally in separate pull requests. This makes reviews easier and helps manage changes.
+
+
+Explore Rector's documentation at rectorphp.com/docs to learn about available rules and sets.
+
+
+Also, check out the Rector Laravel community package, which adds Laravel-specific rules and sets.
+
+
+Have fun with Rector—it’s a fantastic tool that can save you a lot of time and effort.
+
+
+Thanks for watching, and see you in the next lesson. Bye.
+
+
+Continuous Integration With Github Actions
+We recently added two amazing tools to our project: PHPStan and Rector. Now it's time to configure continuous integration (CI) so that PHPStan can catch errors very early, and Rector can ensure our code always meets the standards we've defined.
+
+
+Let's dive into the code to see how to set this up.
+
+
+First, I introduced two small errors into the application:
+
+
+- In the PHPStan playground, I passed `recipient` as a generic type, but we are working with invoices. Running PHPStan will fail because of this.
+- For Rector, I reverted an arrow function back to a regular closure. Running Rector will fail and complain about this file.
+
+
+However, if you check the pull request, you'll notice that all tests are passing, including linear quality checks. This means the PR should clearly be failing, so we need to fix this.
+
+
+Next, I noticed we have to run multiple commands to run all our tasks: PHPStan, Rector, and PHPUnit tests. Let's condense all of that into a single command.
+
+
+In the `composer.json` file, under the `scripts` section, add a new script called `test`:
+
+
+```json
+"scripts": {
+    "test": [
+        "phpstan analyse",
+        "rector process --dry-run",
+        "php artisan test"
+    ]
+}
+```
+
+
+This script runs PHPStan first, then Rector in dry-run mode (so it only checks for violations without applying changes), and finally runs the test suite.
+
+
+Now, running `composer test` will execute all these commands sequentially.
+
+
+If PHPStan fails, the process stops. Fixing the PHPStan error and rerunning will move on to Rector. If Rector fails, it stops there. Fixing Rector issues and rerunning will finally run the tests.
+
+
+Once everything passes, you have a single command to run all quality checks.
+
+
+Next, let's integrate this into our CI pipeline.
+
+
+We have a simple GitHub workflow that runs PHPUnit tests. Change the command to run `composer test` instead:
+
+
+```yaml
+- name: Run tests
+  run: composer test
+```
+
+
+Commit and push this change.
+
+
+When the CI runs, it will execute PHPStan, Rector, and tests in sequence.
+
+
+If PHPStan fails, the CI fails early. If Rector finds issues, it will report them because we run it in dry-run mode.
+
+
+Rector's dry-run mode returns a non-zero exit code if there are changes to be made, alerting the team to fix code quality issues.
+
+
+You can also add a Composer script to run Rector with actual file changes:
+
+
+```json
+"scripts": {
+    "rector": "vendor/bin/rector process"
+}
+```
+
+
+Running `composer rector` will apply Rector fixes automatically.
+
+
+After committing Rector fixes, the CI should pass.
+
+
+Now, whenever a pull request is opened or code is pushed, PHPStan will check for possible problems, Rector will check code quality, and PHPUnit will run tests.
+
+
+If you prefer, Rector can be configured to automatically commit changes to the PR, but here we chose not to do that.
+
+
+## Running Tasks in Parallel
+
+
+Currently, the tasks run sequentially: PHPStan, then Rector, then tests.
+
+
+You can also run these in parallel so that if any task fails, the entire process stops immediately.
+
+
+This setup can speed up CI feedback and prevent unnecessary work.
+
+
+## Summary
+
+
+- Use Composer scripts to consolidate running PHPStan, Rector, and tests.
+- Integrate the consolidated script into your CI pipeline.
+- Run Rector in dry-run mode during CI to detect code quality issues without applying changes.
+- Optionally, add a Composer script to run Rector and apply fixes locally.
+- Consider running tasks in parallel for faster CI feedback.
+
+
+I hope you enjoyed this lesson. See you in the next one.
+
+
+
+
+Closing Thoughts
+You've made it through Defensive Laravel, and I hope you're walking away from the course with a whole new mindset when it comes to writing safer, more maintainable Laravel code. We covered a number of tools, techniques, and patterns throughout this course, but the common message and goal is to write code that guides you, your future self, and your teammates towards the right path—code that fails very loudly when something goes wrong, code that's self-documenting, and code that makes illegal state impossible.
+
+
+Of course, not every application needs to be perfectly typed, perfectly modeled, or use all of the techniques we've covered. The important thing is having the knowledge and knowing those tools and techniques so you can dial up the safety of your codebase when needed. That's what really matters.
+
+
+Whether you're working on a large team, on a legacy codebase, or just on your own projects, you now have the knowledge to determine what your application needs. Does it need to be heavily typed? Does it need to be super defensive? That's up to you, but now you can make that decision consciously.
+
+
+Thank you for sticking through the course. I really appreciate your time and attention. Although this course does not have many episodes, it is a very dense course. If you feel that you haven't fully captured a concept, I suggest you go back to the lesson and re-watch it on your own time. Have your code editor open next to it and play with the code until you fully understand the concept.
+
+
+If even after that you still don't fully understand something, feel free to reach out. I would love to hear from you. Whether you want to share feedback or just share what you're building, I’m happy to hear from you anytime.
+
+
+Again, thank you so much for your time and attention. I hope you walked away from this course with a whole new mindset and more confidence when it comes to shipping stable, safe code.
+
+
+Until next time, bye.

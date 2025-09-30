@@ -1,0 +1,489 @@
+﻿Configure the Network
+In this course, we will serve a Laravel application behind an AWS Application Load Balancer, which acts as the single entry point to the application from the internet. The load balancer distributes incoming traffic across multiple targets, such as EC2 instances or Lambda functions.
+
+
+We will distribute traffic across two EC2 instances located in different availability zones to increase availability and allow easy scaling by adding or removing instances.
+
+
+## Deploying Infrastructure with CloudFormation
+
+
+We will use AWS CloudFormation to deploy our infrastructure, starting with a template that defines a VPC with two public subnets.
+
+
+### Defining the VPC
+
+
+- Set the AWS template format version to `2010-09-09`.
+- Create a resource named `VPC` of type `AWS::EC2::VPC`.
+- Define its CIDR block as `10.0.0.0/16`.
+- Enable DNS support and DNS hostnames.
+
+
+### Internet Gateway and Attachment
+
+
+- Create an `InternetGateway` resource of type `AWS::EC2::InternetGateway`.
+- Create an `InternetGatewayAttachment` resource of type `AWS::EC2::VPCGatewayAttachment` that attaches the Internet Gateway to the VPC.
+
+
+### Route Tables and Routes
+
+
+- Create a `PublicRouteTable` resource of type `AWS::EC2::RouteTable` associated with the VPC.
+- Define a `DefaultPublicRoute` resource of type `AWS::EC2::Route` that routes all traffic (`0.0.0.0/0`) through the Internet Gateway.
+
+
+### Public Subnets
+
+
+- Define two public subnets (`PublicSubnet1` and `PublicSubnet2`) of type `AWS::EC2::Subnet`.
+- Assign each subnet to a different availability zone (e.g., `us-east-1a` and `us-east-1b`).
+- Set CIDR blocks `10.0.0.0/24` and `10.0.1.0/24` respectively.
+- Enable `MapPublicIpOnLaunch` to assign public IPs to instances in these subnets.
+
+
+### Subnet Route Table Associations
+
+
+- Create `PublicSubnetRouteTableAssociation1` and `PublicSubnetRouteTableAssociation2` resources to associate each subnet with the public route table.
+
+
+### Security Groups
+
+
+- Create an `EC2SecurityGroup` for the EC2 instances:
+  - Allow all traffic from the load balancer security group.
+  - Allow inbound SSH (port 22) from anywhere or a restricted IP range.
+- Create a `LoadBalancerSecurityGroup`:
+  - Allow inbound HTTP (port 80) and HTTPS (port 443) traffic from the internet.
+
+
+### Outputs
+
+
+Configure outputs for the stack to export resources such as the VPC, public subnets, and security groups, allowing other stacks to reference them.
+
+
+## Deployment
+
+
+Deploy the CloudFormation stack using the AWS CLI:
+
+
+```bash
+aws cloudformation deploy \
+  --region us-east-1 \
+  --stack-name laracast-vpc \
+  --template-file .aws-vpc.yaml
+```
+
+
+Once deployment completes, verify the stack status is `CREATE_COMPLETE` and review the outputs in the AWS CloudFormation dashboard.
+
+
+---
+
+
+In the next video, we will proceed to create EC2 instances within this infrastructure.
+
+
+
+
+Create the Instances
+In the previous lesson, we created our VPC stack with two security groups for EC2 instances and load balancers. Now, we'll create our EC2 instances.
+
+
+## Creating Infrastructure YAML
+
+
+Start by creating a new file inside the `.aws` directory named `infrastructure.yaml`. This file will contain our infrastructure code.
+
+
+### Defining the EC2 Role
+
+
+We begin by defining a resource called `ec2-role` of type `AWS::IAM::Role`. This role allows EC2 instances to assume it, enabling our Laravel applications running on the instances to interact with AWS services without embedding AWS keys in environment files.
+
+
+The role's assume role policy document specifies:
+
+
+- Version: `2012-10-17`
+- Statement allowing the `sts:AssumeRole` action for the principal service `ec2.amazonaws.com`.
+
+
+This setup lets EC2 instances assume the role securely.
+
+
+### Creating the Instance Policy
+
+
+Next, define an `instance-policy` resource of type `AWS::IAM::Policy`. This policy grants permissions for:
+
+
+- All actions on S3 (`s3:*`)
+- All actions on SQS (`sqs:*`)
+
+
+Attach this policy to the `ec2-role` using the `Ref` function.
+
+
+### Creating the Instance Profile
+
+
+Create an `instance-profile` resource of type `AWS::IAM::InstanceProfile`. Attach the previously created `ec2-role` to this profile. This profile will be associated with EC2 instances.
+
+
+### Defining the Launch Template
+
+
+Create a `launch-template` resource of type `AWS::EC2::LaunchTemplate` with the following properties:
+
+
+- Name: `laracast-launch-template`
+- Launch template data including:
+  - Image ID: Ubuntu 22.04 AMI for the `us-east-1` region (replace if using a different region)
+  - Key name: `laracast-ec2` (created previously)
+  - Instance type: `t2.micro`
+  - IAM instance profile: reference to the instance profile created earlier
+  - Security group IDs: imported from the VPC stack's EC2 security group export
+
+
+### Creating EC2 Instances
+
+
+Define two EC2 instance resources, `ec2-instance-one` and `ec2-instance-two`, each with:
+
+
+- Subnet ID imported from the VPC stack (different public subnets)
+- Launch template ID referencing the launch template resource
+- Launch template version set to the latest
+- Tags with names `laracast-one` and `laracast-two` respectively for identification in the AWS console
+
+
+## Deploying the Stack
+
+
+Deploy the stack using AWS CloudFormation CLI:
+
+
+```bash
+aws cloudformation deploy \
+  --region us-east-1 \
+  --stack-name laracast-web \
+  --template-file .aws/infrastructure.yaml \
+  --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM
+```
+
+
+- `CAPABILITY_IAM` is required because the template creates IAM resources.
+- `CAPABILITY_NAMED_IAM` is needed for custom-named IAM resources.
+
+
+## Verifying Deployment
+
+
+After deployment, check the CloudFormation dashboard. The stack status should be `CREATE_COMPLETE`. Verify that the resources—instances, role, policy, instance profile, and launch template—are created successfully.
+
+
+You now have two EC2 instances running Ubuntu 22.04 in two public subnets across different availability zones in the `us-east-1` AWS region.
+
+
+In the next video, we'll prepare an important resource needed before creating a load balancer.
+
+
+
+
+Issue a Certificate
+In order to use a load balancer, we need to acquire a TLS certificate that will encrypt the traffic between clients and the load balancer.
+
+
+We will configure the load balancer to accept requests on port 443 (HTTPS) and then forward them to the N instances on port 80 (HTTP). This process is called **TLS termination**.
+
+
+<blockquote>
+TLS termination means that the traffic between clients and the load balancer is encrypted, but the traffic between the load balancer and the backend instances is not encrypted. This removes the overhead of TLS negotiations from the backend instances and delegates it to the load balancer.
+</blockquote>
+
+
+To get started, head over to the AWS dashboard and open the AWS Certificate Manager service.
+
+
+Click on **Request a certificate**, then select **Public certificate** and click **Next**.
+
+
+Enter your domain name. In this example, a wildcard domain is used: `*.gowithbhp.com`.
+
+
+For the validation method, choose **DNS validation**.
+
+
+For the key algorithm, select **RSA 2048**.
+
+
+Finally, click **Request**.
+
+
+After submitting, refresh the certificate list. The certificate will initially be in a **Pending validation** state.
+
+
+Click on the certificate entry to find the CNAME record AWS requires to validate domain ownership.
+
+
+Copy the CNAME record details and go to your DNS provider. In this example, Cloudflare is used, but any DNS provider will work.
+
+
+Create a new DNS record with the following details:
+
+
+- Type: **CNAME**
+- Name: Paste the requested name from AWS
+- Value: Paste the corresponding value from AWS
+
+
+If using Cloudflare, **disable proxying** for this record. This ensures Cloudflare routes traffic directly to the load balancer without proxying it through the Cloudflare CDN. If you use a different DNS provider, this step is unnecessary.
+
+
+Save the DNS record, then return to the AWS dashboard and refresh the certificate list.
+
+
+After some time, the certificate status will change to **Issued**.
+
+
+The certificate is now ready to be used with your load balancer.
+
+
+In the next step, we will configure the load balancer to use this TLS certificate.
+
+
+
+
+Create the Load Balancer
+Let's start by creating our load balancer.
+
+
+I'm going to configure all the resources inside the `infrastructure.yaml` file we created earlier, which is in the same repo as our application code. However, I recommend that you create a separate repo for infrastructure code, separate from all your apps. That way, you can manage all your infrastructure configurations from one place, and you can control access to this code if needed.
+
+
+## Creating the Load Balancer
+
+
+Let's create the load balancer resource. We're going to call it `ApplicationLoadBalancer`, and it will be of type AWS Elastic Load Balancing v2 LoadBalancer.
+
+
+For the properties, we'll set the scheme to `internet-facing`. We will attach this `ApplicationLoadBalancer` to a security group by importing the value of the security group from the Laracasts VPC CloudFormation stack.
+
+
+Then, for the subnets, we'll import the public subnet 1 and public subnet 2 from the Laracasts VPC stack. This means the load balancer will be on two public subnets.
+
+
+## Creating the Target Group
+
+
+Now let's create a target group resource.
+
+
+A target group is, as the name indicates, a group of targets. In our case, those targets will be two EC2 instances. We will configure the load balancer to direct traffic to this target group.
+
+
+Let's create a resource called `EC2TargetGroup`. This will be of type AWS Elastic Load Balancing v2 target group.
+
+
+For the properties:
+
+
+- Give it a name.
+- Set the protocol to `HTTP`. This is the protocol used for routing traffic to the targets. We will route traffic without encryption as mentioned earlier.
+- Set the protocol version to `HTTP1`, but you can also use HTTP2 if you want.
+- Import the VPC ID value from the Laracasts VPC stack.
+- Set the port to `80`.
+
+
+For the target group attributes, we will set the key `deregistration_delay.timeout_seconds`.
+
+
+<blockquote>
+This is the amount of time for the balancer to wait before terminating connections to a target that is being removed.
+</blockquote>
+
+
+To explain further, if we want to stop one of the instances in the future, the load balancer will stop sending traffic to this instance while it's being deregistered from the target group. The balancer will keep any open connections to avoid failing requests. After some time, it will forcibly close those open connections so it can mark the target as unused, allowing us to safely stop it.
+
+
+We will set this value to 31 seconds.
+
+
+For the targets, add our EC2 instance 1 and EC2 instance 2.
+
+
+Configure the health check settings:
+
+
+- Health check interval seconds: 30 (time between health checks)
+- Health check timeout seconds: 5 (timeout before considering a check failed)
+- Unhealthy threshold count: 2 (number of failed requests before marking a target unhealthy)
+- Healthy threshold count: 5 (number of successful requests before marking an unhealthy target healthy again)
+- Health check path: `/` (the path used for health checks)
+
+
+## Deploying the Stack
+
+
+Let's deploy our stack to ensure the configuration is correct.
+
+
+Run the command to deploy the infrastructure stack and wait for the updates to complete.
+
+
+After deployment, open the CloudFormation stack, check the Resources tab, and locate the target group.
+
+
+The target group should have two targets, which are our two instances. The health status of the targets will show as unused because we haven't attached the target group to the load balancer yet.
+
+
+We will do that in the next step.
+
+
+
+
+
+
+
+
+Configure Listeners
+Let's configure two listeners on the application load balancer to manage HTTP and HTTPS traffic.
+
+
+First, create an HTTP listener (`ALPHTTPListener`) of type AWS Elastic Load Balancing V2 Listener. Set its properties as follows:
+
+
+- Load balancer ARN referencing the application load balancer.
+- Protocol: HTTP.
+- Port: 80.
+- Default action: Redirect all HTTP requests to HTTPS on port 443 with status code 301, preserving host, path, and query.
+
+
+This ensures all incoming HTTP traffic is securely redirected to HTTPS.
+
+
+Next, create an HTTPS listener (`ALPHTTPSListener`) of the same type with these properties:
+
+
+- Load balancer ARN referencing the application load balancer.
+- Protocol: HTTPS.
+- Port: 443.
+- Attach the SSL certificate by specifying the certificate ARN from AWS Certificate Manager.
+- Default action: Forward requests to the EC2 target group by its ARN with a weight of 1.
+
+
+You can configure multiple target groups with different weights to control traffic distribution, enabling gradual migration between targets like Lambda and EC2.
+
+
+### Outputs Configuration
+
+
+Configure stack outputs to expose:
+
+
+- Public IP addresses of EC2 instances (for SSH access).
+- DNS name of the application load balancer (for DNS records pointing your domain to the load balancer).
+
+
+### Deployment and Health Checks
+
+
+After deploying the stack, target instances may appear unhealthy because the load balancer sends health checks on port 80, but the instances aren't yet listening on that port.
+
+
+To fix this, you'll need to provision your servers to listen on port 80 and proxy requests to your Laravel application using a web server like Nginx.
+
+
+This setup ensures secure, efficient routing of traffic to your application.
+
+
+In the next video, we'll configure the servers to handle incoming requests properly.
+
+
+Provision the Servers
+We're almost ready to run the Laravel application behind the load balancer. The CloudFormation stack output provides the public IP addresses of the instances, which we can use to SSH into the servers, provision them, and deploy the application.
+
+
+I use a DevOps tool for Laravel called Flight to provision the servers and deploy the app, but you can use any service you prefer, such as Laravel Forge, Pluie, or manual provisioning as covered in the Servers for Laravel course on Laracasts.
+
+
+### Provisioning Servers
+
+
+I've configured Flight with PHP 8.1 and marked the servers as web servers, so it installs PHP, PHP-FPM, and Nginx. Run:
+
+
+```bash
+flight provision laracasts-1
+```
+
+
+to provision the first server, then:
+
+
+```bash
+flight provision laracasts-2
+```
+
+
+for the second server.
+
+
+### Deploying the Application
+
+
+Once provisioned, deploy the application to both servers with:
+
+
+```bash
+flight apps release laracasts
+```
+
+
+This sets up the repository on both servers and enables zero-downtime deployments. Flight runs configured commands on each release and symlinks directories for atomic deployments.
+
+
+After deployment, configure Nginx and PHP-FPM to serve the application:
+
+
+```bash
+flight apps configure laracasts
+```
+
+
+The app is configured to serve on port 80 since the TLS certificate is terminated at the load balancer.
+
+
+### Configuring DNS
+
+
+Copy the DNS record from the CloudFormation output and add a CNAME record in CloudFlare:
+
+
+- Type: CNAME
+- Domain: laracasts.gowithphp.com
+- Value: (paste the CloudFormation DNS record)
+- Proxy status: DNS only (no CDN proxy)
+
+
+### Verifying Deployment
+
+
+Visit `laracasts.gowithphp.com` in your browser. The application should be up and running behind the load balancer.
+
+
+### Production-Ready Setup
+
+
+This setup provides high availability by distributing traffic across two EC2 instances, with the ability to add more instances as needed. TLS termination at the load balancer offloads encryption overhead from the servers, allowing them to focus on serving web requests.
+
+
+You can also configure URL paths to be handled by different server groups, such as PHP servers optimized for specific workloads or servers running applications in other languages like Go or Rust.
+
+
+Autoscaling groups can be configured to add or remove servers based on traffic demand, a topic to be covered in future courses.

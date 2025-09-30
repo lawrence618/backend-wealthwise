@@ -1,0 +1,2555 @@
+﻿Introduction
+Hey there, welcome! My name is Mateus Guimarães, and we will be seeing each other quite frequently, at least over the next few lessons.
+
+
+On this course, we are going to talk about the modular monolith, or if you want to sound fancy, a module-oriented architecture applied to Laravel.
+
+
+## What is a Modular Monolith?
+
+
+A modular monolith is a fantastic middle ground between the simplicity of a regular monolithic architecture and some of the benefits you would find in, say, a microservices-based architecture.
+
+
+In a modular monolith, you decompose your application into smaller chunks, that is, modules. So, you're changing the default application structure. That makes it much, much easier to reason about the application as a whole because now, instead of having one gigantic application, you have an application composed of smaller chunks that are obviously much easier to reason about.
+
+
+Having modules also gives you a lot of flexibility. You can extract modules or change their behavior, and it will not affect the other modules.
+
+
+The term modular monolith might sound a little intimidating, but it's way simpler than it sounds.
+
+
+## Beyond Splitting the Application
+
+
+At first, we're going to talk about changing the default directory structure, and you might think that creating a module-based application is just really splitting your application into smaller chunks. It is not that simple.
+
+
+Splitting the application into smaller chunks is just a means to an end. What you really want in a module-oriented architecture is ensuring that you have well-defined boundaries within modules and that those modules can work in isolation.
+
+
+Your goal with a modular monolith is to allow teams to work independently on different features—that is, in parallel—and allow those features, those modules, to be independent of each other, to have low coupling.
+
+
+## Key Concepts: Coupling and Boundaries
+
+
+There are two terms that you're going to hear me say quite frequently: coupling and boundary.
+
+
+When dealing with modules, it is really important to think about how we're going to communicate between those modules—that is, how we're going to cross those boundaries—and how much coupling we have between modules.
+
+
+Ideally, we want to have as little coupling as possible since we want those modules to be independent.
+
+
+<blockquote>
+Coupling refers to the degree of direct knowledge that one module has about another, while boundaries define the limits that separate modules to maintain their independence.
+</blockquote>
+
+
+But again, everything in programming has trade-offs. There are no silver bullets. Everything comes with trade-offs, and it is no different with a modular monolith.
+
+
+There are some trade-offs. We're going to talk about them in this course, and I'm going to show you what you get and also what gets taken away when you decide to make those modules independent.
+
+
+## Course Approach
+
+
+This is going to be a very practical course. We're not going to touch a lot of the theory side of things except for this lesson.
+
+
+What I want you to take from it is to understand how modules work, how to pass messages between modules—which is the most important thing in my opinion—and allow those modules to be independent.
+
+
+I really hope you enjoy this series. Let's jump into the code. I'll see you in the next lesson.
+
+
+
+
+Splitting the Application
+Hi there, how's it going? Welcome to our first lesson—well, actually the second lesson, but the first one where we're going to actually code. For this example project, we're going to build a very standard e-commerce application.
+
+
+As you can see, this is a regular Laravel application. We have a few models: a Product, an Order (which means someone bought something), an OrderLine to represent the different items inside an order, CartItem so people can add stuff to their cart, a User, and a Shipment model. Pretty standard.
+
+
+## Default Laravel Application Structure
+
+
+On this first lesson, we're going to split our application into different modules. First, I want you to see how a Laravel application is structured by default. Everything is inside the `app` directory, and things are grouped by type:
+
+
+- Inside `Console`, we have the kernel and console commands.
+- Inside `Models`, we have models.
+- Inside `Http`, there are some folders, and inside `Controllers`, we have controllers.
+
+
+So, by default, Laravel groups things by type.
+
+
+Once we start splitting our application into different modules, we can follow that same structure, but we can also follow different structures. Maybe we want to follow a domain-driven design approach or cleaner architecture. Those are all valid choices.
+
+
+When we talk about modularization, you will often find that conversation alongside domain-driven design, cleaner architecture, ports and adapters, etc. This is not the only way to organize your application, even though it is a fantastic way.
+
+
+## Laravel Framework as a Modularized Project
+
+
+Before we start splitting our application, let's take a look at the Laravel framework project on GitHub. Inside the `src` folder, we have several folders that act as modules. For example:
+
+
+- Mail module
+- Queue module
+- Redis module
+
+
+These modules talk to each other; for example, the queue might use Redis as a driver, communicating through contracts or events. This shows that modules are not something out of this world—they're pretty common. We often do them without realizing we're working with modules. The Laravel framework itself is a great example of a modularized project.
+
+
+## Defining Our Modules
+
+
+Back in our project, I wrote down some modules we could create:
+
+
+- **Product module**: will have the Product model and the CartItem model.
+- **Order module**: will have the Order model and OrderLine. This module will handle purchasing items, payments, etc.
+- **Payment module**: will have the payment processor (at least for now).
+- **Shipment module**: responsible for processing shipments.
+
+
+## Creating the Modules Directory and Namespace
+
+
+The first thing to do is create a new directory. If you look for content about modularization, you'll notice people usually refer to this directory as `src`, `source`, or `modules`. Some packages also name it `app-modules`. For this course, we're going with `modules`.
+
+
+Inside the `modules` directory, create folders for each module: `Product`, `Order`, `Payment`, and `Shipment`.
+
+
+You might think you can just drag and drop the existing files into these folders, but not yet. Notice the namespace in the Product model is `App\Models`. The `App` namespace is mapped to the `app` folder. This is called PSR-4 autoloading.
+
+
+If you open your `composer.json` file, you'll see an `autoload` section with PSR-4 autoloading configured. It maps the `App` namespace to the `app` directory, and similarly for database factories.
+
+
+Before moving files, we need to add a new namespace for our modules:
+
+
+```json
+"autoload": {
+    "psr-4": {
+        "App\\": "app/",
+        "Modules\\": "modules/"
+    }
+}
+```
+
+
+After adding this, run:
+
+
+```bash
+composer dump-autoload
+```
+
+
+This regenerates the Composer autoloader so PHP knows it can load classes from the `modules` directory.
+
+
+## Moving Models into Modules
+
+
+Now we can drag and drop the models into their respective module folders. For this course, we'll follow the standard Laravel structure inside each module, grouping by type. So, inside each module folder, create a `Models` directory and move the models there.
+
+
+For example:
+
+
+```
+modules/
+  Product/
+    Models/
+      Product.php
+      CartItem.php
+  Order/
+    Models/
+      Order.php
+      OrderLine.php
+  Payment/
+    Models/
+      PaymentProcessor.php
+  Shipment/
+    Models/
+      Shipment.php
+```
+
+
+PHPStorm will automatically update the namespaces based on the autoload configuration in `composer.json`.
+
+
+## Testing Autoloading with Tinker
+
+
+Let's test this in Laravel Tinker:
+
+
+```bash
+php artisan tinker
+```
+
+
+Then instantiate a class:
+
+
+```php
+new Modules\Order\Models\Order;
+```
+
+
+You should get an object instance. If you remove the `Modules` namespace from `composer.json` and dump the autoloader, trying to instantiate the class will result in a "class not found" error. So it's imperative to map your `modules` directory to the `Modules` namespace and dump the autoloader.
+
+
+## Modularization Tips
+
+
+Splitting your application into modules is the first step. You don't have to be extremely precise here—you can always create sub-modules or extract functionality into different modules later.
+
+
+This can be done incrementally, especially if you're working on an existing application. You don't have to split the entire app at once. You can extract complex features into their own modules or build new features inside new modules.
+
+
+One of the great things about modularization is that you don't have to follow the same strategy for every module. For example, some modules might benefit from domain-driven design, while others might be simple enough to stick with the default Laravel structure. There's no rule.
+
+
+## Next Steps: Service Providers
+
+
+In the next lesson, we'll talk about service providers. Laravel applications have several service providers by default, and we'll implement those inside our modules.
+
+
+Service providers give our application life—they provide behavior and let Laravel know where to load things from, such as migrations, views, and configuration files.
+
+
+## Trade-offs: Artisan Commands
+
+
+Before wrapping up, a small trade-off: since we've moved from the default `app` directory to our `modules` directory, most of the Artisan commands for scaffolding won't work as expected. For example, `php artisan make:model` will generate models inside the default `app/Models` directory, not inside our modules.
+
+
+This can be annoying, but don't worry—there are packages that handle modularization and will restore those commands for you.
+
+
+For most of this course, we'll do things manually to help you learn. Later, I'll show you how to use those packages to improve productivity so you won't lose those commands.
+
+
+That's pretty much it for this lesson. I'll see you in the next lesson to talk about service providers. Bye-bye.
+
+
+
+
+Setting Up Service Providers
+Welcome back.
+
+
+In the last lesson, we discussed how to split your application and register the `modules` folder within a custom namespace in `composer.json`.
+
+
+## Setting Up Service Providers
+
+
+In this lesson, we'll set up service providers, which are basically the heart of each module. Service providers tell Laravel where to load migrations, configuration files, and where to bind services to the Laravel container.
+
+
+Laravel usually follows convention over configuration, but since we're customizing the structure, we need to explicitly tell Laravel where to load things from.
+
+
+### Creating the OrderServiceProvider
+
+
+Let's start with the Order module. First, create a `Providers` directory inside the module, then create a class called `OrderServiceProvider` that extends Laravel's base `ServiceProvider` class.
+
+
+Each service provider has two main methods:
+
+
+- `register()`
+- `boot()`
+
+
+The difference is when they are called. Laravel first calls the `register` method on all providers, then calls the `boot` method on all providers.
+
+
+The `boot` method is where you have access to everything bound to the container and all Laravel-registered services. In our case, we mainly use the `boot` method.
+
+
+### Loading Migrations
+
+
+To load migrations from a module-specific directory, use the `loadMigrationsFrom` method inside the `boot` method:
+
+
+```php
+public function boot()
+{
+    $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+}
+```
+
+
+Create the directory structure inside your module like this:
+
+
+```
+modules/
+  Order/
+    database/
+      migrations/
+```
+
+
+Move your order-related migrations into this folder.
+
+
+### Registering the Service Provider
+
+
+After setting this up, you need to register the service provider in `config/app.php`:
+
+
+```php
+'providers' => [
+    // Other service providers...
+    Modules\Order\Providers\OrderServiceProvider::class,
+],
+```
+
+
+Now, when you run migrations, Laravel will load the migrations from your module.
+
+
+### Merging Configuration Files
+
+
+You can also merge configuration files using `mergeConfigFrom`:
+
+
+```php
+public function boot()
+{
+    $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+
+
+    $this->mergeConfigFrom(__DIR__.'/../config/config.php', 'order');
+}
+```
+
+
+Create a `config.php` file inside your module:
+
+
+```php
+<?php
+
+
+return [
+    'maxItems' => 10,
+];
+```
+
+
+You can access this config in your application via:
+
+
+```php
+config('order.maxItems');
+```
+
+
+### Registering Routes
+
+
+To register routes, create a `RouteServiceProvider` inside your module's `Providers` directory. This class should extend Laravel's base `RouteServiceProvider` and override the `boot` method to register routes.
+
+
+Example:
+
+
+```php
+namespace Modules\Order\Providers;
+
+
+use Illuminate\Foundation\Support\Providers\RouteServiceProvider as BaseRouteServiceProvider;
+use Illuminate\Support\Facades\Route;
+
+
+class RouteServiceProvider extends BaseRouteServiceProvider
+{
+    public function boot()
+    {
+        $this->routes(function () {
+            Route::middleware('web')
+                ->group(__DIR__.'/../routes/web.php');
+        });
+    }
+}
+```
+
+
+Create a `routes/web.php` file inside your module and define your routes there:
+
+
+```php
+<?php
+
+
+use Illuminate\Support\Facades\Route;
+
+
+Route::get('/order-test', function () {
+    return 'Hello World';
+});
+```
+
+
+Register this `RouteServiceProvider` inside your `OrderServiceProvider`'s `register` method:
+
+
+```php
+public function register()
+{
+    $this->app->register(RouteServiceProvider::class);
+}
+```
+
+
+### Replicating for Other Modules
+
+
+Repeat the same structure for your other modules like Product and Shipment. This keeps modules independent: routes, migrations, configs, and bindings are isolated.
+
+
+### Trade-offs and Tips
+
+
+This approach requires some extra manual work because you deviate from Laravel's default structure. However:
+
+
+- You only do this once per module.
+- You don't have to modularize your entire app at once.
+- You can modularize incrementally by extracting complex features or building new ones inside modules.
+
+
+### Final Notes
+
+
+I moved all migrations to their respective modules, and running `php artisan migrate:fresh` works as expected because Laravel knows where to look for migration files.
+
+
+Service providers are the core of each module—they give life to modules by telling Laravel where to load things from, binding instances to the container, and mapping commands.
+
+
+We'll revisit service providers later since they're very powerful and essential.
+
+
+I hope you enjoyed this lesson. See you in the next one!
+
+
+
+
+Where to Put Automated Tests
+Before moving forward, let's take a quick stop and talk about automated tasks. Writing tests is very important, and it’s an easy change for modular applications.
+
+
+First, run the PHPUnit tests with:
+
+
+```bash
+php artisan test
+```
+
+
+You'll see two tests running: example tests under the `Feature` and `Unit` directories.
+
+
+### Using SQLite In-Memory Database for Testing
+
+
+To simplify testing, change the database connection to SQLite in-memory by editing `phpunit.xml`. This avoids relying on MySQL-specific features and speeds up tests.
+
+
+```xml
+<env name="DB_CONNECTION" value="sqlite"/>
+<env name="DB_DATABASE" value=":memory:"/>
+```
+
+
+### Organizing Tests by Module
+
+
+There are two strategies I like for organizing tests in modular applications:
+
+
+1. **Group tests within a `tests/modules` directory**, replicating your modules structure. For example:
+
+
+```
+tests/
+  modules/
+    order/
+      models/
+        OrderTest.php
+```
+
+
+In this setup, you need to register the new test suite in `phpunit.xml`:
+
+
+```xml
+<testsuite name="Modules">
+    <directory>./tests/modules</directory>
+</testsuite>
+```
+
+
+You can also create more specific test suites per module by specifying directories like `tests/modules/order`.
+
+
+2. **Place tests inside each module itself**, for example:
+
+
+```
+modules/
+  Order/
+    tasks/
+      OrderTest.php
+```
+
+
+If you choose this, update `phpunit.xml` to include the module test directories:
+
+
+```xml
+<testsuite name="Modules">
+    <directory>./modules/Order/tasks</directory>
+</testsuite>
+```
+
+
+You can also use a wildcard to include all module tasks:
+
+
+```xml
+<directory>./modules/*/tasks</directory>
+```
+
+
+### Writing a Simple Test
+
+
+Here’s an example of a simple test inside a module:
+
+
+```php
+<?php
+
+
+namespace Modules\Order\Tasks;
+
+
+use Tests\TestCase;
+
+
+class OrderTest extends TestCase
+{
+    /** @test */
+    public function it_creates_an_order()
+    {
+        $order = new \Modules\Order\Models\Order();
+        dump($order);
+        $this->assertTrue(true);
+    }
+}
+```
+
+
+### Creating Base Test Cases per Module
+
+
+I highly recommend creating a base test case class per module. This allows you to set up domain-specific fixtures, custom assertions, or initialization logic without interfering with other modules.
+
+
+For example, inside `modules/Order/tasks` create `OrderTestCase.php`:
+
+
+```php
+<?php
+
+
+namespace Modules\Order\Tasks;
+
+
+use Tests\TestCase;
+
+
+class OrderTestCase extends TestCase
+{
+    // Add module-specific setup or helpers here
+}
+```
+
+
+Then extend this base test case in your module tests:
+
+
+```php
+<?php
+
+
+namespace Modules\Order\Tasks;
+
+
+class OrderTest extends OrderTestCase
+{
+    /** @test */
+    public function it_creates_an_order()
+    {
+        $order = new \Modules\Order\Models\Order();
+        dump($order);
+        $this->assertTrue(true);
+    }
+}
+```
+
+
+### Summary
+
+
+- Use SQLite in-memory for faster tests.
+- Organize tests either in a centralized `tests/modules` directory or inside each module.
+- Register new test suites in `phpunit.xml` to include your module tests.
+- Create base test case classes per module for easier maintenance and domain-specific setup.
+
+
+This setup is straightforward—just regular PHP classes under different namespaces.
+
+
+See you in the next lesson!
+
+
+
+
+Setting Up Model Factories
+Whenever we talk about tasks, especially model tasks or tasks that involve a model, we also talk about model factories.
+
+
+Model factories provide a convenient way to generate fake data for tasks or seeders, but mostly for tasks.
+
+
+## Using Model Factories
+
+
+For example, for the Product model, we might have a factory like this:
+
+
+```php
+use Illuminate\Database\Eloquent\Factories\Factory;
+
+
+class ProductFactory extends Factory
+{
+    protected $model = \Modules\Product\Models\Product::class;
+
+
+    public function definition()
+    {
+        return [
+            'name' => $this->faker->word(),
+            'price_in_cents' => $this->faker->numberBetween(100, 10000),
+            'items_in_stock' => $this->faker->numberBetween(0, 100),
+        ];
+    }
+}
+```
+
+
+The default location for factories is under `database/factories`. For example, Laravel ships with a User factory there.
+
+
+### Using Factories in Tests
+
+
+In a test, you can create a product using the factory like this:
+
+
+```php
+$product = Product::factory()->create();
+dump($product);
+```
+
+
+If you try this and get an error like:
+
+
+```
+Class App\Product not found
+```
+
+
+it's because factories by default look for the model in the `App\Models` namespace.
+
+
+### Fixing Factory Model Namespace
+
+
+To fix this, add a `$model` property in your factory specifying the fully qualified namespace of your model:
+
+
+```php
+protected $model = \Modules\Product\Models\Product::class;
+```
+
+
+Also, ensure your test runs migrations so the database tables exist.
+
+
+### Using Factory from the Model
+
+
+You can also call the factory from the model itself:
+
+
+```php
+$product = Product::factory()->create();
+```
+
+
+However, Laravel tries to automatically find the factory based on the model's namespace, which may fail if your model is in a custom namespace like `Modules\Product\Models`.
+
+
+### Overriding `newFactory` Method
+
+
+To fix this, add a `newFactory` method to your model:
+
+
+```php
+use Modules\Product\Database\Factories\ProductFactory;
+
+
+class Product extends Model
+{
+    protected static function newFactory()
+    {
+        return ProductFactory::new();
+    }
+}
+```
+
+
+This explicitly tells Laravel where to find the factory.
+
+
+### Keeping Factories Inside Modules
+
+
+You can organize your factories inside your module, for example:
+
+
+```
+modules/
+  Product/
+    database/
+      factories/
+        ProductFactory.php
+```
+
+
+This keeps migrations and factories close to the models they belong to.
+
+
+### Summary
+
+
+- If your models are in custom namespaces, you need to tell Laravel where to find the factories.
+- Add the `$model` property in the factory.
+- Override the `newFactory` method in the model to return the correct factory.
+- You can store factories inside the module's `database/factories` folder.
+- This setup keeps your modular application organized and easy to maintain.
+
+
+No tricks here—just instruct Laravel where to look for things.
+
+
+I hope you enjoyed this lesson. See you in the next one!
+
+
+
+
+Install the IDE Helper
+If you work with Laravel and Eloquent, it's really important to use the package called **Laravel IDE Helper**. I love this package and cannot work without it.
+
+
+Eloquent uses the active record pattern, storing model attributes internally in an array. When you access a property, it uses a magic method to look up the value in that array. This magic makes it difficult for text editors to understand which properties a model has.
+
+
+This package generates doc blocks for all your models so that any text editor—whether PHPStorm, Sublime Text, or VS Code—can understand the model properties.
+
+
+### Installing and Running Laravel IDE Helper
+
+
+To install, run:
+
+
+```bash
+composer require --dev barryvdh/laravel-ide-helper
+```
+
+
+After installing, you can generate the helper files with:
+
+
+```bash
+php artisan ide-helper:models
+```
+
+
+This command will ask if you want to overwrite existing model files. Saying **no** will generate a separate file called `_ide_helper_models.php` containing all the doc blocks.
+
+
+### Handling Models in Custom Directories
+
+
+By default, the package looks for models inside the `app` directory. If your models live elsewhere (for example, inside a `modules` directory), you need to tell the package where to look.
+
+
+You can do this by passing the `--dir` option:
+
+
+```bash
+php artisan ide-helper:models --dir=modules
+```
+
+
+This will generate doc blocks for all models inside the `modules` directory.
+
+
+### Automating with Composer Scripts
+
+
+To avoid typing this command every time, add a script to your `composer.json`:
+
+
+```json
+"scripts": {
+    "ide": "php artisan ide-helper:models --dir=modules"
+}
+```
+
+
+Now you can run:
+
+
+```bash
+composer run ide
+```
+
+
+to regenerate the helper files quickly.
+
+
+### Benefits
+
+
+Every time you change your database schema or models, run this command to keep your IDE aware of all model properties. This greatly improves code completion and reduces errors.
+
+
+This package is a **must-have** for working with Laravel and Eloquent, especially when using modular structures.
+
+
+I hope you enjoyed this lesson. See you in the next one!
+
+
+
+
+Building a Basic Checkout Flow
+Welcome back!
+
+
+Between this lesson and the last one, we had a small time skip, like in movies or TV shows. Let's see what changed.
+
+
+First, I created a `CheckoutController` inside the Order module and a `CheckoutRequest`. In the Payment module, I created a fake payment provider called **PayBuddy**, similar to popular payment services. The idea is to use PayBuddy as a fake payment provider during our tasks so we don't have to set up Stripe or similar services.
+
+
+I also created a task called `CheckoutControllerTask` inside `Tasks/Http/Controllers`. It's not very complex, and this is what we'll focus on in this lesson.
+
+
+## Building a Naive Checkout Implementation
+
+
+Let's go through the checkout flow step by step.
+
+
+- We create a user using factories.
+- We create two products using Eloquent Factory's `Sequence` class to assign attributes:
+  - An expensive air fryer costing $100 with 10 units in stock.
+  - A futuristic MacBook Pro M3 costing $500 with 10 units in stock.
+- We get a valid payment token from PayBuddy.
+- We send a POST request to the order checkout route, acting as the created user, passing the payment token and products to purchase.
+- We assert the response status is 201 (created).
+- We fetch the last order and assert:
+  - The order belongs to the created user.
+  - The order price, status, and payment gateway are correct.
+  - The order lines match the purchased products.
+
+
+This initial implementation is simple and naive. We'll improve it as we go.
+
+
+## PayBuddy Fake Payment Provider
+
+
+PayBuddy has methods like:
+
+
+- `charge` — returns fake payment data.
+- `make` — instantiates PayBuddy.
+- `validToken` and `invalidToken` — generate tokens for testing.
+
+
+## Implementing the Checkout Controller
+
+
+In the controller:
+
+
+- Instantiate PayBuddy.
+- Calculate the order total by mapping the products array from the request, fetching each product from the database, and multiplying quantity by price.
+- Charge the payment using PayBuddy with the token, amount, and description.
+- Create an order with payment details, status, gateway, total, and user ID.
+- Create order lines for each product with product ID, price, and quantity.
+
+
+### Calculating Order Total
+
+
+Using Laravel collections, we map the products and sum the total price:
+
+
+```php
+$orderTotalInCents = collect($products)->sum(function ($productDetails) {
+    return $productDetails['quantity'] * $productDetails['product']->price_in_cents;
+});
+```
+
+
+### Creating Order Lines
+
+
+For each product, create an order line:
+
+
+```php
+foreach ($products as $productDetails) {
+    $order->orderLines()->create([
+        'product_id' => $productDetails['product']->id,
+        'price_in_cents' => $productDetails['product']->price_in_cents,
+        'quantity' => $productDetails['quantity'],
+    ]);
+}
+```
+
+
+### Handling Relationships
+
+
+Make sure the `Order` model has relationships defined:
+
+
+```php
+public function user()
+{
+    return $this->belongsTo(User::class);
+}
+
+
+public function orderLines()
+{
+    return $this->hasMany(OrderLine::class);
+}
+```
+
+
+## Handling Invalid Payment Tokens
+
+
+When an invalid token is used, PayBuddy throws an exception. Catch this in the controller and throw a Laravel validation exception with a user-friendly message:
+
+
+```php
+try {
+    $charge = $payBuddy->charge($paymentToken, $orderTotalInCents, 'modularization');
+} catch (\RuntimeException $e) {
+    throw ValidationException::withMessages([
+        'payment_token' => ['We could not complete your payment.'],
+    ]);
+}
+```
+
+
+Make sure to send JSON requests in tests and assert JSON validation errors.
+
+
+## Decreasing Product Stock
+
+
+After creating order lines, decrement the stock for each product:
+
+
+```php
+$productDetails['product']->decrement('stock', $productDetails['quantity']);
+```
+
+
+Add tests to assert that stock decreases accordingly.
+
+
+## Summary of the Flow
+
+
+- Map products from the request to include product models and quantities.
+- Calculate the total price.
+- Charge the payment provider.
+- Create the order with payment details.
+- Create order lines.
+- Decrement product stock.
+
+
+## Cross-Module Communication
+
+
+This flow touches multiple modules:
+
+
+- Order module (order and order lines)
+- Payment module (PayBuddy)
+- Product module (products)
+
+
+This is an example of cross-boundary communication, which we'll explore further to keep modules isolated yet maintainable.
+
+
+## Next Steps
+
+
+We'll improve this implementation by extracting functionality into other modules and encapsulating data into objects for better type safety and developer experience.
+
+
+For now, the checkout flow works, and our tests are green.
+
+
+See you in the next lesson!
+Introducing Data Transfer Objects
+Welcome back!
+
+
+In the last lesson, we built a fairly big controller handling a checkout flow. Now, we're going to refactor it, focusing on cross-boundary communication between modules.
+
+
+We're currently in the Order module, but the checkout interacts with the Payment and Product modules as well. One goal of a modular monolith is to maintain separation between modules so you can work on them independently without breaking others.
+
+
+Right now, the checkout controller directly interacts with core entities of other modules, like Product and Payment provider. This tight coupling means internal changes in those modules could break the checkout, which we want to avoid.
+
+
+## Refactoring for Better Module Isolation
+
+
+We won't change the integration test task since it does what it needs to do. Our goal is to keep it working while improving the code structure.
+
+
+### Encapsulating Product and Quantity into a Cart Item
+
+
+Instead of using arrays to represent products and quantities, let's create a `CartItem` class that encapsulates this data. This class will live inside the Product module since it relates to products.
+
+
+Here's a simple read-only `CartItem` class:
+
+
+```php
+readonly class CartItem
+{
+    public function __construct(
+        public Product $product,
+        public int $quantity,
+    ) {}
+}
+```
+
+
+Now, instead of returning arrays, we return instances of `CartItem`. This improves type safety and developer experience with autocompletion.
+
+
+### Using a Cart Item Collection
+
+
+Handling collections of cart items manually is cumbersome. Let's create a `CartItemCollection` class to encapsulate collection operations:
+
+
+```php
+class CartItemCollection
+{
+    public function __construct(
+        private Collection $items
+    ) {}
+
+
+    public static function fromCheckoutData(array $data): self
+    {
+        $cartItems = collect($data)->map(fn($item) => new CartItem(
+            Product::findOrFail($item['id']),
+            $item['quantity']
+        ));
+
+
+        return new self($cartItems);
+    }
+
+
+    public function items(): Collection
+    {
+        return $this->items;
+    }
+
+
+    public function totalInCents(): int
+    {
+        return $this->items->sum(fn(CartItem $item) => $item->quantity * $item->product->price_in_cents);
+    }
+}
+```
+
+
+This allows us to replace manual array handling with clean, expressive methods.
+
+
+### Avoiding Leaking Product Model Between Modules
+
+
+Currently, the `CartItem` exposes the full `Product` model, which leaks implementation details across modules. To avoid this, replace the `Product` model in `CartItem` with a `ProductDTO` (Data Transfer Object) containing only primitives:
+
+
+```php
+readonly class ProductDTO
+{
+    public function __construct(
+        public int $id,
+        public int $priceInCents,
+        public int $unitsInStock,
+    ) {}
+
+
+    public static function fromEloquentModel(Product $product): self
+    {
+        return new self(
+            $product->id,
+            $product->price_in_cents,
+            $product->units_in_stock,
+        );
+    }
+}
+```
+
+
+Update `CartItem` to use `ProductDTO` instead of `Product`.
+
+
+### Managing Stock in a Separate Module
+
+
+Stock management is a domain concern that deserves its own module or submodule. Create a `ProductStockManager` class responsible for decrementing stock:
+
+
+```php
+class ProductStockManager
+{
+    public function decrement(int $productId, int $amount): void
+    {
+        Product::query()
+            ->find($productId)
+            ?->decrement('stock', $amount);
+    }
+}
+```
+
+
+Inject this manager into the checkout controller and delegate stock decrementing to it, keeping the order module focused.
+
+
+## Summary
+
+
+- Replaced arrays with typed `CartItem` objects.
+- Encapsulated cart items in a `CartItemCollection` for better API and type safety.
+- Introduced a `ProductDTO` to avoid leaking the product model between modules.
+- Created a `ProductStockManager` to handle stock operations in the product module.
+- Improved module boundaries and maintainability by moving responsibilities to appropriate modules.
+
+
+This refactoring improves isolation and makes the system easier to maintain and test.
+
+
+We'll continue refactoring and introducing additional modules in upcoming lessons.
+
+
+See you next time!
+
+
+
+
+Introducing a Payment Model
+Here's one more change to make your project more aligned with real-world e-commerce applications.
+
+
+Up to now, we had the payment information inside the order model. In reality, it's better to have a separate payment model attached to an order.
+
+
+A payment holds information not directly related to the order itself, such as the payment gateway or payment ID. Sometimes, orders can have multiple payments—for example, when a new item is added to an existing order to be shared. Also, some orders might not have payments at all, such as when a coupon covers the total.
+
+
+With this in mind, it makes sense to extract payment information into its own model.
+
+
+## Payment Module Structure
+
+
+Inside the payment module, I created a slightly different structure compared to previous modules to introduce grouping by feature rather than by type.
+
+
+The `infrastructure` folder holds the database and providers.
+
+
+- The **PaymentServiceProvider** instructs Laravel where to load migrations from.
+- The **database** folder contains factories and migrations.
+- The migration for the `payments` table is simple, with columns for total in cents, status, payment gateway, payment ID, user ID, and order ID.
+
+
+## Models and Relationships
+
+
+The **Payment** model is simple and defines two relationships:
+
+
+- `user()`
+- `order()`
+
+
+The **Order** model has been updated to include:
+
+
+- `payments()` relationship (all payments)
+- `lastPayment()` relationship (returns the most recent payment)
+
+
+## Updated Tests and Implementation
+
+
+The task tests now include assertions against the order's latest payment, checking that:
+
+
+- The order is marked as paid.
+- The payment gateway is `PayBuddy`.
+- The payment ID is a 36-character UUID.
+- The total amount matches.
+- The payment user matches the created user.
+
+
+In the checkout implementation, a payment record is created using the data obtained during the checkout process.
+
+
+---
+
+
+This is just a heads-up on the changes before the next lesson. See you later!
+
+
+
+
+Extracting Behavior to Actions
+Over the last few lessons, we've created a simple checkout flow and refactored it quite a bit. In this lesson, we'll continue refactoring while respecting module boundaries.
+
+
+First, let's ensure our tests still pass. Since they do, we can proceed.
+
+
+Looking at the checkout controller, there's quite a bit of business logic: instantiating the payment provider, charging the credit card, creating the order, order lines, payment, and decreasing product stock. Let's extract this behavior into its own class to keep the controller clean.
+
+
+### Introducing Actions
+
+
+Within the Order module, create an `Actions` directory. Actions are a popular pattern in the Laravel ecosystem, essentially self-handling commands similar to the command pattern.
+
+
+Create a class called `PurchaseItems` to encapsulate all purchase-related behavior.
+
+
+This class will need:
+
+
+- A payment provider instance (e.g., PayBuddy)
+- A payment token
+- A collection of cart items to purchase
+- The user ID
+- The product stock manager to handle stock decrementing
+
+
+Define a `handle` method that accepts these parameters and performs the purchase logic.
+
+
+### Refactoring the Controller
+
+
+In the controller, inject the `PurchaseItems` action and call its `handle` method, passing the cart items collection, payment provider, payment token, and user ID.
+
+
+This keeps the controller responsible only for orchestrating dependencies and delegating business logic.
+
+
+### Handling Exceptions
+
+
+Currently, the action catches generic exceptions and throws Laravel validation exceptions. This should be moved to the controller.
+
+
+Create a custom exception class `PaymentFailedException` extending `RuntimeException` with a static method `dueToInvalidToken()` returning a descriptive message.
+
+
+Throw this exception in the action when payment fails, and catch it in the controller to throw a validation exception with a user-friendly message.
+
+
+### Returning a Better Response
+
+
+Update the action to return the created order. In the controller, return a JSON response including the order URL for redirecting the user.
+
+
+Add a route `orders.show` to display the order details, and add an `url()` method on the Order model that returns the route URL using implicit route model binding.
+
+
+### Summary
+
+
+- Extracted purchase logic into a dedicated action class.
+- Cleaned up the controller to delegate business logic.
+- Improved exception handling by introducing a custom exception.
+- Returned meaningful JSON responses with order URLs.
+- Added routes and helper methods for order URLs.
+
+
+This refactoring improves code organization, maintainability, and respects module boundaries.
+
+
+See you in the next lesson!
+
+
+
+
+Payment Actions and Database Transactions
+Welcome back to another lesson.
+
+
+What we currently have on the `PurchaseItems` class is pretty good—much better than where we started. However, we're still touching quite a few modules directly. Let's see how we can make this more loosely coupled and communicate with other modules in a more stable way.
+
+
+### Extracting Payment Logic to the Payment Module
+
+
+We have two payment-related concerns here: the payment charge and the payment model itself, which relies on the charge. It's a good idea to group these together inside the Payment module.
+
+
+Just like we created an action for the Order module, let's create an `Actions` directory inside the Payment module and add a class called `CreatePaymentForOrder`.
+
+
+This action will have a `handle` method that accepts:
+
+
+- `orderId` (int)
+- `paymentGateway` (for now, a `PayBuddy` instance)
+- `userId` (int)
+- `totalInCents` (int)
+- `paymentToken` (string)
+
+
+Inject this action via the constructor.
+
+
+### Moving Payment Logic
+
+
+Move the payment charge logic from `PurchaseItems` to this new action. The payment provider will be passed as an argument, and the order total in cents will be passed as `totalInCents`.
+
+
+Remove the payment ID from the `PurchaseItems` class since it now belongs to the Payment module.
+
+
+Create the payment record inside the new action by calling the `Payment::create()` method with the relevant data.
+
+
+Return the created payment model from the action.
+
+
+### Updating PurchaseItems
+
+
+Back in `PurchaseItems`, after creating the order and order lines, call the new `CreatePaymentForOrder` action, passing the necessary data.
+
+
+This way, we compose actions and keep responsibilities separated.
+
+
+### Handling Payment Failures and Transactions
+
+
+Previously, charging the card happened early in the flow, so invalid tokens caused early failures. Now, charging happens after creating the order and order lines, so failures occur later.
+
+
+To avoid creating orders when payment fails, wrap the entire purchase process in a database transaction.
+
+
+Inject Laravel's `DatabaseManager` and use its `transaction` method to execute the purchase atomically.
+
+
+If any part fails (payment, database insert, stock decrement), the entire operation will be rolled back.
+
+
+### Testing and Assertions
+
+
+Update tests to expect no orders created when payment fails.
+
+
+Ensure the transaction properly reverts partial changes.
+
+
+### Summary
+
+
+- Extracted payment creation to a dedicated action in the Payment module.
+- Composed actions by calling one action from another.
+- Wrapped purchase process in a database transaction to ensure atomicity.
+- Improved separation of concerns and module boundaries.
+- Enhanced error handling and test coverage.
+
+
+This refactoring makes the system more maintainable and robust.
+
+
+See you in the next lesson!
+
+
+Encapsulating Behavior Into Models
+Welcome back!
+
+
+We've made good progress on the `PurchaseItems` class, but there's still room for improvement, especially in expressing intent clearly in our code.
+
+
+### Improving Intent with Domain Methods
+
+
+Currently, we're manipulating data directly, which works but lacks clarity on *what* the code is meant to do. To improve this, let's encapsulate behaviors within domain methods.
+
+
+For example, instead of instantiating and persisting the order directly in the controller or action, create a static method on the `Order` model:
+
+
+```php
+public const STATUS_PENDING = 'pending';
+
+
+public static function startForUser(int $userId): self
+{
+    return self::make([
+        'user_id' => $userId,
+        'status' => self::STATUS_PENDING,
+    ]);
+}
+```
+
+
+This method creates a new order instance with a pending status but does not persist it yet.
+
+
+### Adding Order Lines from Cart Items
+
+
+Add a method on the `Order` model to add order lines from a `CartItemCollection`:
+
+
+```php
+/**
+ * @param CartItemCollection $cartItems
+ */
+public function addLinesFromCartItems(CartItemCollection $cartItems): void
+{
+    foreach ($cartItems as $item) {
+        $this->lines->push(OrderLine::make([
+            'product_id' => $item->productId,
+            'price_in_cents' => $item->productPriceInCents,
+            'quantity' => $item->quantity,
+        ]));
+    }
+}
+```
+
+
+Note that since the order isn't persisted yet, the lines are added in memory.
+
+
+### Calculating Total from Order Lines
+
+
+Calculate the total price from the order lines:
+
+
+```php
+public function totalInCents(): int
+{
+    return $this->lines->sum(fn(OrderLine $line) => $line->productPriceInCents * $line->quantity);
+}
+```
+
+
+### Fulfilling the Order
+
+
+Add a `fulfill` method to persist the order and its lines, and update the status:
+
+
+```php
+public const STATUS_COMPLETED = 'completed';
+
+
+public function fulfill(): void
+{
+    if ($this->lines->isEmpty()) {
+        throw new OrderMissingOrderLinesException();
+    }
+
+
+    $this->status = self::STATUS_COMPLETED;
+    $this->save();
+    $this->lines->each->save();
+}
+```
+
+
+This enforces that an order cannot be fulfilled without order lines.
+
+
+### Custom Exception
+
+
+Create an exception class `OrderMissingOrderLinesException` extending `RuntimeException` to enforce this business rule.
+
+
+### Updating Purchase Flow
+
+
+Refactor the purchase flow to:
+
+
+- Start the order for the user (in memory).
+- Add lines from cart items.
+- Fulfill the order (persist and update status).
+- Use the order's `totalInCents()` method instead of calculating totals externally.
+
+
+### Benefits
+
+
+This refactoring:
+
+
+- Makes the code more expressive and intent-driven.
+- Encapsulates business rules within domain models.
+- Improves maintainability and readability.
+- Enforces invariants like "order must have lines before fulfillment."
+
+
+### Final Notes
+
+
+Run your tests to ensure everything still works. This approach leads to clearer, more robust code.
+
+
+See you in the next lesson!
+
+
+
+
+Temporal Coupling and Events
+Welcome back!
+
+
+Between the last lesson and this one, I added a small feature: sending the user an email confirming their order.
+
+
+### Testing Email Sending
+
+
+In the test, I faked the mail facade and added an assertion to ensure the user receives an `OrderReceived` mailable.
+
+
+### Updating the PurchaseItems Class
+
+
+On the code side, I passed the user email to the `PurchaseItems` class and sent the email to the user. This is a common feature in any e-commerce app.
+
+
+### Problem: Temporal Coupling and Growing Method
+
+
+The method is growing larger, and now besides the user ID, we also need the user email. If you want to add more features, like giving a discount for orders above a certain amount, you quickly run into *temporal coupling*.
+
+
+<blockquote>
+Temporal coupling happens when one action must execute before another can run, creating dependencies in execution order.
+</blockquote>
+
+
+For example:
+
+
+- To send an order confirmation email, the order must be created first.
+- To apply a discount, the order must exist.
+- To decrease stock, the cart items must be available.
+
+
+This can quickly lead to spaghetti code.
+
+
+### Solution: Using Events
+
+
+A clean way to solve this is by dispatching events. The core action creates the order and dispatches an `OrderFulfilled` event. Other parts of the system can listen and react to this event independently, such as sending emails or adjusting stock.
+
+
+### Implementing Event Dispatching
+
+
+Remove the email sending code from `PurchaseItems`. Inject the event dispatcher and dispatch an `OrderFulfilled` event before returning the order.
+
+
+Create the `OrderFulfilled` event class with properties for order ID, user ID, user email, and cart items.
+
+
+### Listening to Events
+
+
+In the Order module, register an event service provider that listens for the `OrderFulfilled` event.
+
+
+Add a listener class `SendOrderConfirmationEmail` with a `handle` method that receives the event and sends the email.
+
+
+### Cross-Module Event Listening
+
+
+You can also listen to the `OrderFulfilled` event in other modules. For example, in the Product module, create an event service provider that listens to the event and triggers stock decrementing via a listener.
+
+
+### Benefits
+
+
+- Decouples core purchase logic from side effects like email sending and stock management.
+- Allows adding new features by simply listening to events.
+- Improves maintainability and scalability.
+
+
+### Testing Events
+
+
+You can simplify tests by faking events and asserting that the correct events were dispatched, rather than testing all side effects directly.
+
+
+---
+
+
+One caveat is that the `OrderFulfilled` event can become bloated with many properties as you add features. To solve this, you can encapsulate event data in data transfer objects, which we'll cover in the next lesson.
+
+
+That's it for now. See you in the next lesson!
+
+
+
+
+Consolidating Data Into Dtos
+Welcome back!
+
+
+In the last lesson, we cleaned up the purchase flow quite a bit. Now, let's improve how we pass data by encapsulating related information into objects, making the code clearer and more maintainable.
+
+
+### Reducing Method Parameters with DTOs
+
+
+Currently, the `PurchaseItems` class accepts multiple parameters: cart items, payment information, and user information. We can reduce this by grouping related data into Data Transfer Objects (DTOs).
+
+
+First, create a `PendingPayment` DTO inside the Order module under a `DTOs` directory. This read-only class will hold the payment provider (for now, `PayBuddy`) and the payment token.
+
+
+Next, create a `UserDTO` in a new User module. This DTO will have properties like `id`, `email`, and `name`. Add a static method `fromEloquentModel` to instantiate it from a User model.
+
+
+### Refactoring the PurchaseItems Class
+
+
+Update the `handle` method of `PurchaseItems` to accept the `PendingPayment` and `UserDTO` objects instead of individual parameters.
+
+
+Update the controller to instantiate these DTOs and pass them accordingly.
+
+
+### Benefits of Using DTOs
+
+
+- Encapsulates related data, reducing method parameters.
+- Improves readability and intent clarity.
+- Provides a stable interface between modules.
+- Avoids leaking Eloquent models across module boundaries.
+
+
+### Refactoring Events with DTOs
+
+
+The `OrderFulfilled` event was bloated with multiple properties. Refactor it to accept an `OrderDTO` and `UserDTO` instead.
+
+
+Create an `OrderDTO` with properties like `id`, `totalInCents`, `localizedTotal`, and an array of `OrderLineDTO`s.
+
+
+Create an `OrderLineDTO` with properties such as `productId`, `productPriceInCents`, and `quantity`.
+
+
+Add static methods `fromEloquentModel` or `fromEloquentCollection` to instantiate these DTOs from Eloquent models or collections.
+
+
+### Updating Event Listeners
+
+
+Update event listeners to use these DTOs instead of raw models or arrays. This improves type safety and decouples modules.
+
+
+### Summary
+
+
+- Grouped related data into DTOs to reduce method parameters and improve clarity.
+- Refactored events to use DTOs, making event payloads more manageable.
+- Updated listeners to work with DTOs, enhancing decoupling and maintainability.
+- Emphasized that context matters; DTOs are useful when you want to reduce coupling and improve intent clarity.
+
+
+This approach leads to cleaner, more maintainable, and scalable code.
+
+
+See you in the next lesson!
+
+
+
+
+Where We Are
+Welcome back!
+
+
+Before moving forward, let's take a quick look at what we've started with, the changes we've made, and where we currently stand.
+
+
+### Initial State
+
+
+Originally, the checkout controller interacted directly with many different components:
+
+
+- The Product model, to find products and update stock.
+- The PayBuddy payment provider, to charge credit cards.
+- The Payment model, to create payment records.
+- The Order and OrderLine models, to update and create database records.
+- Sending an order received email.
+
+
+This resulted in the checkout controller spamming interactions across multiple modules: Order, Product, and Payment.
+
+
+### Current State
+
+
+Now, the checkout controller sits at the border of the Order module and delegates to the `PurchaseItems` class inside the module.
+
+
+The `PurchaseItems` class interacts with other modules through abstractions:
+
+
+- It talks to the Payment module via the `CreatePaymentForOrder` class, not directly to the Payment model or PayBuddy.
+- It talks to the Product module via the `ProductStockManager` class, managing stock by product ID rather than the full Product model.
+- It uses a `CartItemCollection` referencing products by ID, not the Product model itself.
+- It uses an `OrderDTO` to represent order data.
+
+
+After processing, an `OrderFulfilled` event is dispatched, carrying the `OrderDTO` and `UserDTO`.
+
+
+Two listeners subscribe to this event:
+
+
+- `SendOrderConfirmationEmail` sends the confirmation email.
+- `DecreaseProductStock` manages stock updates.
+
+
+This event-driven approach removes direct coupling between modules, replacing it with asynchronous communication via events and listeners.
+
+
+### Layers and Boundaries
+
+
+The diagram shows layers within modules:
+
+
+- Internal domain logic (Order model, OrderLine model, email sending) lives inside the module.
+- External interactions happen through well-defined interfaces and events.
+- Modules communicate via events, respecting boundaries.
+
+
+### Final Thoughts
+
+
+There is no silver bullet in software engineering. This approach is not mandatory but adds to your toolkit for managing complexity.
+
+
+For simple projects, this might be overkill. For larger projects with multiple developers and complex business rules, this separation and awareness of boundaries is valuable.
+
+
+Even if you don't fully adopt this pattern, understanding how components interact across boundaries is important.
+
+
+---
+
+
+We've made significant progress toward a stable, well-structured system with clear module boundaries.
+
+
+In upcoming lessons, we'll continue refactoring and introduce features like a payment abstraction.
+
+
+I hope you're enjoying the series. See you in the next video!
+
+
+
+
+
+
+Introducing Interfaces and Polymorphism
+Hey there, welcome back.
+
+
+Before we move forward with the lessons, let's discuss interfaces, which we haven't covered yet. We've talked about data objects and sharing contracts between modules, but not specifically about interfaces.
+
+
+### Why Use Interfaces?
+
+
+In our checkout flow, the PayBuddy implementation is really an SDK, similar to Stripe or PayPal. These payment providers usually offer SDKs that you integrate with your project.
+
+
+It's a good practice to add an abstraction layer between your application and the SDK. This is where interfaces come in handy.
+
+
+Using interfaces allows you to:
+
+
+- Define a common contract for multiple implementations (e.g., Stripe, PayBuddy, PayPal).
+- Swap implementations easily, such as using an in-memory implementation for testing.
+- Type-hint dependencies against interfaces rather than concrete classes.
+
+
+### Creating a Payment Gateway Interface
+
+
+Let's create a `PaymentGateway` interface with a `charge` method that accepts a `PaymentDetails` object and returns a `SuccessfulPayment` object.
+
+
+```php
+interface PaymentGateway
+{
+    public function charge(PaymentDetails $details): SuccessfulPayment;
+}
+```
+
+
+### Implementing the Interface
+
+
+Create two classes implementing this interface:
+
+
+- `PayBuddyGateway` — wraps the PayBuddy SDK.
+- `InMemoryGateway` — a fake implementation for testing.
+
+
+Both implement the `charge` method.
+
+
+### Using the Interface in the Application
+
+
+Inject the `PaymentGateway` interface into your classes instead of concrete implementations.
+
+
+Register the interface binding in a service provider:
+
+
+```php
+$this->app->bind(PaymentGateway::class, function ($app) {
+    return new PayBuddyGateway($app->make(PayBuddySDK::class));
+});
+```
+
+
+### Benefits
+
+
+- Decouples your application from third-party SDKs.
+- Makes testing easier with fake implementations.
+- Provides a clear contract for payment providers.
+
+
+### Exception Handling
+
+
+Instead of relying on generic exceptions from the SDK, create your own exceptions like `PaymentFailedException` in the Payment module.
+
+
+Catch SDK exceptions and throw your custom exceptions to maintain consistency.
+
+
+---
+
+
+This lesson is already quite large, so we'll pause here and continue in the next one.
+
+
+Thanks for following along, and see you next time!
+
+
+
+
+Automatically Loading Views and Components
+Unless you're building a full-fledged API or using something like Inertia, Vue.js is important in almost every application. With modular architecture, you need ways to load Vue components from different paths since they won't all reside under the default `resources/views` directory. Ideally, Vue components should live within their respective modules.
+
+
+## Loading Vue Components from Modules
+
+
+To load Vue components from module directories, you can use Laravel's service provider features.
+
+
+For example, in the Order module's service provider, within the `boot` method, call:
+
+
+```php
+$this->loadViewsFrom(__DIR__.'/../resources/views', 'order');
+```
+
+
+This registers the views directory with the namespace `order`. Now, you can reference views like `order::checkout.index`.
+
+
+In Laravel Tinker, you can test loading a view:
+
+
+```php
+view('order::checkout.index')->render();
+```
+
+
+## Registering Anonymous Components
+
+
+To register anonymous Blade components inside a module, use the Blade facade in the service provider:
+
+
+```php
+use Illuminate\Support\Facades\Blade;
+
+
+Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'order');
+```
+
+
+This allows you to use components like `<x-order::order-line :product="$product" />`.
+
+
+## Registering Full Blade Components
+
+
+For full Blade components backed by PHP classes, you can register them individually:
+
+
+```php
+Blade::component('order.alert', \Modules\Order\View\Components\Alert::class);
+```
+
+
+Or register a namespace to automatically register all components in a directory:
+
+
+```php
+Blade::componentNamespace('Modules\Order\View\Components', 'order');
+```
+
+
+This way, you can use `<x-order::alert />` in your views.
+
+
+## Summary
+
+
+- Vue components and Blade components can be loaded from module-specific directories.
+- Use `loadViewsFrom` to register view namespaces.
+- Use `Blade::anonymousComponentPath` for anonymous components.
+- Use `Blade::component` or `Blade::componentNamespace` for full Blade components.
+- This approach keeps your frontend components organized within modules and accessible via namespaces.
+
+
+Laravel handles the heavy lifting; you just need to instruct it where to find your components.
+
+
+I hope you enjoyed this lesson. See you in the next one!
+
+
+
+
+Tooling
+Welcome back!
+
+
+Before moving forward, let's take a moment to review the tooling options available for modular Laravel applications.
+
+
+One of the reasons Laravel is popular is because it provides many commands that scaffold and set up classes, files, and more. However, when using a modular structure that deviates from Laravel's default, some of these commands may not work out of the box or require manual adjustments.
+
+
+### Laravel IDEA
+
+
+Laravel IDEA is a paid PHPStorm plugin that offers extensive Laravel support, including generating models, migrations, controllers, and more.
+
+
+In Laravel IDEA settings, under the **Module System** section, you can configure your modular structure. For example, if your modules live under a `modules` directory with a base namespace of `Modules`, you can set that here.
+
+
+This allows you to generate models and other classes directly inside your modules. For instance, creating a model named `TestItem` inside the `Payment` module will place the model in `modules/Payment/Models` and generate a migration (though migrations still go to the default `database/migrations` directory).
+
+
+If your modules follow Laravel's default structure inside each module (e.g., grouping by type), Laravel IDEA works well.
+
+
+### Laravel Modules Package
+
+
+The [Laravel Modules](https://nwidart.com/laravel-modules) package is a widely used modularization package in the Laravel ecosystem. It provides a structured way to organize modules and comes with its own conventions.
+
+
+Laravel IDEA supports this package as well. You can configure it in the Module System settings to recognize the package's structure, which typically involves a `modules` directory with a specific namespace.
+
+
+### Modular for Inertia.js
+
+
+Another option is the [Modular for Inertia.js](https://github.com/laravel-modules/modular) package, which automates much of the modular setup, including auto-registering commands, Blade components, and event listeners.
+
+
+It uses a slightly different structure, such as an `app-modules` directory with a `src` folder inside each module.
+
+
+Laravel IDEA also supports this structure via the Module System settings.
+
+
+### Custom Modular Structures
+
+
+If none of the existing packages suit your needs, you can build your own modular structure. The key is to instruct Laravel where to load things from, such as views, routes, and classes.
+
+
+### Summary
+
+
+- Laravel IDEA helps generate code within modular structures.
+- The Laravel Modules package is a popular modularization solution.
+- Modular for Inertia.js offers automation for modular apps.
+- You can customize your modular setup as needed.
+- Choose the option that best fits your project and team.
+
+
+I recommend exploring these options to find what works best for you and saves you time.
+
+
+I hope you enjoyed this overview. See you in the next lesson!
+
+
+
+
+Vertical Slices
+One of my favorite strategies for building software these days is the vertical slices architecture, also known as grouping by context. Instead of grouping code by type (models, controllers, views, etc.), vertical slices group everything related to a feature or context together.
+
+
+For example, a checkout feature would have its own folder containing models, controllers, views, requests, and other related files. This approach makes it easier to reason about a feature as a whole.
+
+
+### Benefits and Challenges
+
+
+Grouping by context improves clarity and organization, but it can introduce some challenges, such as deciding where to place files that are shared across multiple contexts.
+
+
+### Applying Vertical Slices to the Project
+
+
+In this project, we can create a `checkout` folder inside the `order` module to represent the checkout feature. Move all checkout-related files there, including:
+
+
+- `CheckoutController`
+- `CheckoutRequest`
+- `PurchaseItems` action
+- `OrderFulfilled` event
+- `SendOrderConfirmation` listener
+- `OrderReceived` email
+
+
+This consolidates the feature's code and makes it easier to work on.
+
+
+### Organizing Other Modules
+
+
+Keep models, exceptions, and providers in their respective folders within the module, as they represent domain concepts or infrastructure.
+
+
+For UI-related files like views and view components, consider grouping them under a `UI` or `UserInterface` folder to keep them separate from business logic.
+
+
+### Summary
+
+
+- Vertical slices group code by feature/context rather than type.
+- This approach improves feature cohesion and developer focus.
+- Keep domain models and infrastructure separate.
+- Organize UI files in dedicated folders.
+- There is no one right way; choose what fits your project and team.
+
+
+This method helps keep modules small, focused, and maintainable.
+
+
+I hope you enjoyed this lesson. See you in the next one!
+
+
+
+
+Grouping by Type
+One of my favorite strategies for building software is the vertical slices architecture, also known as grouping by context. Instead of organizing code by type (models, controllers, views), vertical slices group everything related to a feature or context together.
+
+
+For example, a checkout feature would have its own folder containing models, controllers, views, requests, and other related files. This approach makes it easier to reason about a feature as a whole.
+
+
+### Benefits and Challenges
+
+
+Grouping by context improves clarity and organization but can introduce challenges, such as deciding where to place files shared across multiple contexts.
+
+
+### Applying Vertical Slices to the Project
+
+
+In this project, you can create a `checkout` folder inside the `order` module to represent the checkout feature. Move all checkout-related files there, including:
+
+
+- `CheckoutController`
+- `CheckoutRequest`
+- `PurchaseItems` action
+- `OrderFulfilled` event
+- `SendOrderConfirmation` listener
+- `OrderReceived` email
+
+
+This consolidates the feature's code and makes it easier to work on.
+
+
+### Organizing Other Modules
+
+
+Keep models, exceptions, and providers in their respective folders within the module, as they represent domain concepts or infrastructure.
+
+
+For UI-related files like views and view components, consider grouping them under a `UI` or `UserInterface` folder to keep them separate from business logic.
+
+
+### Combining Grouping by Type and Vertical Slices
+
+
+You can also combine grouping by type and vertical slices by creating a `src` (source) folder inside your module. This folder acts like the `app` folder in a regular Laravel app and contains:
+
+
+- Models
+- Events
+- Providers
+- DTOs
+- Collections
+
+
+Other files like migrations, config, and tasks can live outside `src` in their respective folders.
+
+
+Update your `composer.json` to map the `src` folder to the appropriate namespace so autoloading works correctly.
+
+
+### Tooling Support
+
+
+Following Laravel conventions inside your modules allows you to use tools like Laravel IDEA or Laravel Modules package for code generation and scaffolding.
+
+
+### Summary
+
+
+- Vertical slices group code by feature/context rather than type.
+- Group related files together for better feature cohesion.
+- Keep domain models and infrastructure separate.
+- Use a `src` folder inside modules to combine grouping by type with vertical slices.
+- Configure autoloading properly for custom folder structures.
+- Use tooling to improve productivity.
+
+
+This approach helps keep modules small, focused, and maintainable.
+
+
+I hope you enjoyed this lesson. See you in the next one!
+
+
+
+
+How to Fake Boundaries
+Hey there, welcome back to a new lesson.
+
+
+Today, we're going to talk about how to test modules in isolation.
+
+
+For example, within the Product module, we have a class called `PurchaseItems`. This class communicates with another class in the Payment module responsible for charging a credit card.
+
+
+When testing the `PurchaseItems` class, you might want to test it in isolation, without interference from external actors like the Payment module. You want to ensure that the `PurchaseItems` class works as expected independently.
+
+
+Of course, sometimes integration tests that cover multiple modules make sense, but this lesson focuses on isolated testing.
+
+
+### Testing the PurchaseItems Class
+
+
+The `PurchaseItems` class creates an order, creates a payment, returns a DTO, and dispatches an event. Most of the logic is wrapped in a transaction to ensure atomicity.
+
+
+We have two test cases:
+
+
+- **Happy path:** Sets up a `CartItemCollection`, a `PendingPayment`, and a `UserDTO`, then calls the `handle` method and asserts the order's correctness and event dispatch.
+- **Unhappy path:** Simulates a payment failure by expecting an exception, and asserts that no orders, payments, or events were created.
+
+
+### Using Mocks
+
+
+One way to isolate tests is by replacing external classes with mocks. For example, you can mock the `CreatePaymentForOrder` class in the Laravel container and configure the mock to throw exceptions or return expected results.
+
+
+Mocks work but can be hard to refactor and may introduce undefined behavior.
+
+
+### Using Fake Objects
+
+
+An alternative is using fake objects, similar to how Laravel fakes facades like Mail.
+
+
+To do this, define an interface for the class you want to fake, e.g., `CreatePaymentForOrderInterface`. Implement this interface in both the real class and a fake class.
+
+
+The fake class can store payments in memory and simulate success or failure.
+
+
+### Setting Up the Interface and Fakes
+
+
+- Create `CreatePaymentForOrderInterface` with the `handle` method signature.
+- Update the real `CreatePaymentForOrder` class to implement this interface.
+- Bind the interface to the real class in the service provider.
+- Create a fake implementation `CreatePaymentForOrderInMemory` that stores payments in an array and can simulate failures.
+- In tests, bind the interface to the fake implementation to isolate the `PurchaseItems` class.
+
+
+### Benefits and Considerations
+
+
+- Using interfaces and fakes ensures your tests are isolated and predictable.
+- Both real and fake implementations follow the same contract, reducing errors.
+- You can test the real implementation separately.
+- Isolated tests reduce coupling but may miss integration issues.
+- Always balance isolation with integration testing based on your project's needs.
+
+
+---
+
+
+That's it for this lesson. I hope you found it helpful. See you in the next one!
+
+
+
+
+Applying Templates to Our Mailables
+Hey there, welcome back!
+
+
+As we developed the software, some bugs crept in—one related to sending the user an order confirmation email. This lesson focuses on fixing that, writing a test, and making some improvements.
+
+
+### Order Received Mailable
+
+
+The `OrderReceived` mailable is pretty standard. It receives a localized order total and outputs some HTML content.
+
+
+I wrote a simple test to ensure the mailable can be rendered. Initially, the test failed because the parameter was incorrectly named `html` instead of `htmlString`. Fixing this made the test pass.
+
+
+### Improving the Mailable
+
+
+Instead of passing a localized order total string, we now have an `OrderDTO`. So, we update the mailable to accept an `OrderDTO` instance.
+
+
+In the test, instantiate an `OrderDTO` with sample data and pass it to the mailable.
+
+
+Update the mailable's constructor to expect the `OrderDTO` and access the localized total from it.
+
+
+### Updating Related Tests
+
+
+The `SendOrderConfirmationEmail` listener also needs updating to accept the `OrderDTO` instead of a string.
+
+
+After these changes, all related tests pass.
+
+
+### Using Blade Views Instead of HTML Strings
+
+
+Instead of passing raw HTML strings, we can pass a Blade view.
+
+
+In the Order module's service provider, we already registered a namespace for order views.
+
+
+Create a Blade view file `order-received.blade.php` under `UI/Views/emails`.
+
+
+Update the mailable to use this view.
+
+
+Tests confirm the mailable renders correctly.
+
+
+### Summary
+
+
+- Fixed parameter naming in the mailable.
+- Updated the mailable to accept an `OrderDTO` instead of a string.
+- Updated listeners and tests accordingly.
+- Switched from raw HTML strings to Blade views for emails.
+- Added a test to ensure the mailable renders properly.
+
+
+This improves maintainability and makes it easier to extend the email content in the future.
+
+
+See you in the next lesson!
+
+
+
+
+An Event-driven Approach - Part 1
+Although we've defined boundaries and built stable APIs for modules to communicate, there is still a high degree of coupling. For example, the `PurchaseItems` class explicitly knows which modules and classes to interact with, such as the `CreatePaymentForOrder` class in the Payment module.
+
+
+To reduce this coupling, we can adopt an event-driven approach. This involves publishing events that other components listen to and react upon, allowing components to remain decoupled.
+
+
+### Current State
+
+
+Initially, the checkout process was a single sequential flow where the controller handled everything: mapping cart items, charging payments, creating orders and payments, and starting shipments.
+
+
+After refactoring, we have well-defined APIs within modules, but the `PurchaseItems` class still directly references other modules like Payment.
+
+
+### Event-Driven Approach
+
+
+With an event-driven design:
+
+
+- The controller invokes an action like `PurchaseItems`.
+- The action initiates an order and publishes an `OrderInitiated` event.
+- Other components listen for this event and react accordingly, e.g., processing payment.
+- Upon payment success, a `PaymentSucceeded` event is published, triggering order completion, shipment, and email notifications.
+- If payment fails, a `PaymentFailed` event can trigger order cancellation or retries.
+
+
+### Benefits of Event-Driven Architecture
+
+
+- **Reduced coupling:** Publishers don't know who listens to their events.
+- **Fault tolerance:** Components do small, focused jobs; failures can be handled or replayed.
+- **Testability:** Smaller components are easier to test in isolation.
+
+
+### Downsides
+
+
+- **Increased complexity:** The flow is spread across many small components, making it harder to understand the entire process.
+- **State management:** Requires careful handling of order and payment states (e.g., pending, completed, failed).
+
+
+### Preparing for Event-Driven Design
+
+
+To implement this, the order state should be updated to reflect its progress (e.g., pending when initiated, completed when payment succeeds).
+
+
+Payments should also have states indicating success or failure.
+
+
+In the next lesson, we'll prepare the application to handle these changes and implement the necessary events.
+
+
+See you then!
+
+
+
+
+An Event-driven Approach - Part 2
+Although we've defined boundaries and built stable APIs for modules to communicate, there is still a high degree of coupling. For example, the `PurchaseItems` class explicitly knows which modules and classes to interact with, such as the `CreatePaymentForOrder` class in the Payment module.
+
+
+To reduce this coupling, we can adopt an event-driven approach. This involves publishing events that other components listen to and react upon, allowing components to remain decoupled.
+
+
+### Current State
+
+
+Initially, the checkout process was a single sequential flow where the controller handled everything: mapping cart items, charging payments, creating orders and payments, and starting shipments.
+
+
+After refactoring, we have well-defined APIs within modules, but the `PurchaseItems` class still directly references other modules like Payment.
+
+
+### Event-Driven Approach
+
+
+With an event-driven design:
+
+
+- The controller invokes an action like `PurchaseItems`.
+- The action initiates an order and publishes an `OrderInitiated` event.
+- Other components listen for this event and react accordingly, e.g., processing payment.
+- Upon payment success, a `PaymentSucceeded` event is published, triggering order completion, shipment, and email notifications.
+- If payment fails, a `PaymentFailed` event can trigger order cancellation or retries.
+
+
+### Benefits of Event-Driven Architecture
+
+
+- **Reduced coupling:** Publishers don't know who listens to their events.
+- **Fault tolerance:** Components do small, focused jobs; failures can be handled or replayed.
+- **Testability:** Smaller components are easier to test in isolation.
+
+
+### Downsides
+
+
+- **Increased complexity:** The flow is spread across many small components, making it harder to understand the entire process.
+- **State management:** Requires careful handling of order and payment states (e.g., pending, completed, failed).
+
+
+### Preparing for Event-Driven Design
+
+
+To implement this, the order state should be updated to reflect its progress (e.g., pending when initiated, completed when payment succeeds).
+
+
+Payments should also have states indicating success or failure.
+
+
+In the next lesson, we'll prepare the application to handle these changes and implement the necessary events.
+
+
+See you then!
+
+
+
+
+Wrapping Up
+Hey there, welcome back!
+
+
+As we wrap up this course, I want to share some final thoughts. My goal was to introduce you to a new way of thinking about modular architecture—not necessarily the one right way for every project, but ideas you can apply in your own codebases.
+
+
+Some parts of the course were simplified or overengineered to teach concepts clearly and fit within a Laravel application context.
+
+
+### Key Takeaways
+
+
+- **Understanding Modules and Boundaries:** I want you to be able to look at any application and identify its modules and how they communicate, even if the app isn't fully modularized.
+- **Strategies for Communication:** Learn practical patterns and tactics to implement module communication effectively.
+- **Practical Application:** The course is designed to be practical so you can apply what you learn immediately.
+- **No Silver Bullets:** Modularization introduces complexity, but it's essential complexity. It requires trade-offs, and context matters.
+- **Bridges and DTOs:** Using bridges like DTOs and services can help manage communication and reduce coupling, but may lead to simpler domain models.
+- **Coupling is a Spectrum:** It's not just coupled or decoupled; there's a range. Understand when to reduce coupling and when dependencies are acceptable.
+- **Context Matters:** What works for one project or feature might not work for another.
+
+
+### Final Thoughts
+
+
+Focus on understanding your application's components and their interactions. Use the strategies that make sense for your context. Don't be afraid to adapt and refactor as you learn more.
+
+
+Thank you so much for watching this course. It's been a pleasure teaching on Laracasts. If you have questions or suggestions, feel free to reach out.
+
+
+See you around!

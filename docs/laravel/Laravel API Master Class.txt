@@ -1,0 +1,3347 @@
+﻿Status 200
+The way we build web applications has evolved significantly, especially with the rise of single-page applications (SPAs) enabled by frameworks like Angular, React, and Vue. These frameworks shift much of the rendering and logic to the client side, turning the server into primarily a data access layer. This shift necessitates building APIs rather than traditional server-rendered applications.
+
+
+## Starting a New API Project with Laravel
+
+
+You can create an API project using Laravel or Lumen. Lumen is suited for small micro-APIs, but for anything more complex, Laravel is preferred.
+
+
+Let's create a new Laravel project named `TicketsPlease`:
+
+
+```bash
+laravel new TicketsPlease
+```
+
+
+During setup, you can choose a starter kit like Breeze or Jetstream, which come with features like Sanctum for API authentication. However, to learn the fundamentals, start with no starter kit and build everything from scratch. Choose Pest as the testing framework and MySQL as the database.
+
+
+## Defining API Routes
+
+
+Open `routes/api.php`. By default, there's a user route, which you can ignore for now.
+
+
+Add a new route to handle a GET request to the API root:
+
+
+```php
+Route::get('/', function () {
+    return response()->json(['message' => 'Hello API'], 200);
+});
+```
+
+
+Visit `/api` in your browser or API client to see the JSON response.
+
+
+## Creating an Auth Controller
+
+
+Instead of defining logic in routes, create an `AuthController` to handle authentication-related endpoints:
+
+
+```bash
+php artisan make:controller AuthController
+```
+
+
+Add a `login` method returning a JSON response:
+
+
+```php
+public function login()
+{
+    return response()->json(['message' => 'Hello login'], 200);
+}
+```
+
+
+Define a POST route for login in `api.php`:
+
+
+```php
+Route::post('/login', [AuthController::class, 'login']);
+```
+
+
+Test the `/api/login` endpoint to verify the response.
+
+
+## Simplifying JSON Responses with a Trait
+
+
+To avoid repeating JSON response code, create a trait `ApiResponses` in `app/Traits/ApiResponses.php`:
+
+
+```php
+namespace App\Traits;
+
+
+trait ApiResponses
+{
+    protected function success($message, $status = 200)
+    {
+        return response()->json([
+            'message' => $message,
+            'status' => $status,
+        ], $status);
+    }
+
+
+    protected function ok($message)
+    {
+        return $this->success($message, 200);
+    }
+}
+```
+
+
+Use this trait in your controller:
+
+
+```php
+use App\Traits\ApiResponses;
+
+
+class AuthController extends Controller
+{
+    use ApiResponses;
+
+
+    public function login()
+    {
+        return $this->ok('Hello login');
+    }
+}
+```
+
+
+This makes returning standardized JSON responses easier and cleaner.
+
+
+## Testing APIs
+
+
+For API development and testing, browsers are limited. Specialized tools like Postman provide better interfaces to test endpoints, send various HTTP methods, and inspect responses. We'll explore Postman in the next lesson.
+
+
+---
+
+
+This approach sets the foundation for building robust APIs with Laravel, emphasizing clean routing, controller organization, reusable response helpers, and proper testing tools.
+
+
+
+
+Working with Postman
+One important lesson from woodworking is that having the right tool makes all the difference. The same applies to writing web APIs: we need the right tool to make HTTP requests and inspect responses efficiently.
+
+
+While browsers can make GET requests and show responses, they aren't ideal for other HTTP methods like POST. Writing forms or JavaScript for POST requests takes extra time. Instead, we use an HTTP debugger.
+
+
+## Using Postman as an HTTP Debugger
+
+
+Postman is a popular tool for making and inspecting HTTP requests. It offers free usage with optional sign-in for additional features like workspaces, which help organize multiple API projects.
+
+
+### Creating a Workspace and Making Requests
+
+
+- Create a workspace (e.g., "Tickets, Please" for managing support tickets).
+- Add a new request and set the method (GET, POST, etc.).
+- Enter the API endpoint (e.g., `/api/login`).
+- Send the request and view the response.
+
+
+### Changing Request Methods
+
+
+Postman allows easy switching between HTTP methods. For example, changing from GET to POST and sending the request to test login functionality.
+
+
+### Sending Data with Requests
+
+
+To send data like login credentials:
+
+
+- Go to the **Body** tab.
+- Select **form-data**.
+- Add keys like `email` and `password` with corresponding values.
+
+
+### Validating Requests
+
+
+Create a custom request class (e.g., `ApiLoginRequest`) with validation rules to ensure required fields like email and password are present.
+
+
+Example validation rules:
+
+
+```php
+public function rules()
+{
+    return [
+        'email' => 'required|email',
+        'password' => 'required',
+    ];
+}
+```
+
+
+### Handling Authorization
+
+
+Set the `authorize` method to return `true` to allow unauthenticated users to access the login route.
+
+
+### Inspecting Responses
+
+
+If required fields are missing, the API should return a JSON error response. To ensure this, include an `Accept: application/json` header in the request.
+
+
+### Saving Requests in Postman
+
+
+Postman lets you save requests in collections for easy reuse. For example, save login and registration requests under an "Authentication" collection.
+
+
+### Testing Registration Endpoint
+
+
+- Create a `register` method in the auth controller.
+- Define a POST route for registration.
+- Test the endpoint in Postman by sending a POST request and verifying the response.
+
+
+## Summary
+
+
+Postman is an essential tool for testing web APIs. It allows you to:
+
+
+- Make various HTTP requests.
+- Send data and headers.
+- Inspect responses in different formats.
+- Save and organize requests for efficient testing.
+
+
+Using Postman alongside automated tests provides comprehensive API validation and confidence in your application's behavior.
+
+
+
+
+Designing the Url
+Every application has a user interface, and APIs are no different. In fact, our user interface is very commonly used—it’s the URL. That might sound a little weird, but when you think about it, our users are developers. They develop applications that use our API by sending requests to our URLs. So, that is our user interface, and it's very important to take time designing these URLs because developers will be using them—and well, you know how developers can be.
+
+
+## Designing API URLs
+
+
+Let's think about what a URL is. It stands for Universal Resource Locator. It's essentially some text that identifies something specific on the internet. The key word here is *resource*. But what is a resource? It depends on the application.
+
+
+For example, if we are writing a support ticket system, our resources relate to support tickets. We could have a resource called `tickets` representing individual support tickets. We’ll also have `users` because users need to submit tickets. Those are resources as well. We might have support contracts to keep track of, which would be another resource.
+
+
+The cool thing is that resources pretty much map directly to Eloquent models. If you remember from the first episode, web APIs are glorified data access layers. Our resources are typically Eloquent models. So, all we need to do is create some models and design URLs that people can use to access that data.
+
+
+We might have a URL that begins with `/api`. Anything after that accesses resources. For example:
+
+
+- `/api/tickets` would access the tickets resource.
+- `/api/tickets/{id}` would access an individual ticket.
+- Additional URL segments could specify actions like editing or deleting.
+
+
+The same pattern applies to users:
+
+
+- `/api/users` returns a list of users.
+- `/api/users/{id}` accesses a specific user.
+- Additional segments could edit or delete a user.
+
+
+## Creating the Ticket Model and Migration
+
+
+We already have a `User` model. Now, let's create a `Ticket` model using Artisan:
+
+
+```bash
+php artisan make:model Ticket -mf
+```
+
+
+This command creates the model and factory (no seeder needed here).
+
+
+Next, update the migration file for tickets. Add the following columns:
+
+
+```php
+Schema::create('tickets', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained();
+    $table->string('title');
+    $table->text('description');
+    $table->string('status'); // We'll use a single character for status
+    $table->timestamps();
+});
+```
+
+
+The `user_id` is a foreign key referencing the user who submits the ticket. The `title` is a short string, `description` is a text field for detailed information, and `status` is a string representing the ticket status.
+
+
+Run the migration:
+
+
+```bash
+php artisan migrate
+```
+
+
+## Writing the Ticket Factory
+
+
+In the factory, define how to generate fake data for tickets:
+
+
+```php
+use Faker\Generator as Faker;
+
+
+$factory->define(App\Ticket::class, function (Faker $faker) {
+    return [
+        'user_id' => factory(App\User::class),
+        'title' => $faker->words(3, true),
+        'description' => $faker->paragraph,
+        'status' => $faker->randomElement(['A', 'C', 'H', 'X']), // Active, Completed, Hold, Canceled
+    ];
+});
+```
+
+
+- `user_id` uses the user factory.
+- `title` is three words returned as a string.
+- `description` is a paragraph.
+- `status` is randomly selected from predefined codes.
+
+
+## Seeding the Database
+
+
+In the database seeder, create users and tickets:
+
+
+```php
+$users = factory(App\User::class, 10)->create();
+
+
+factory(App\Ticket::class, 100)
+    ->make()
+    ->each(function ($ticket) use ($users) {
+        $ticket->user_id = $users->random()->id;
+        $ticket->save();
+    });
+```
+
+
+Alternatively, you can use `recycle` to assign tickets to existing users without creating new ones:
+
+
+```php
+factory(App\Ticket::class, 100)
+    ->recycle($users)
+    ->create();
+```
+
+
+Run the seeder:
+
+
+```bash
+php artisan db:seed
+```
+
+
+## Defining the Tickets Route
+
+
+Now, define a simple route to get all tickets:
+
+
+```php
+Route::get('/tickets', function () {
+    return App\Ticket::all();
+});
+```
+
+
+This returns all tickets as JSON. In a real application, you'd want to paginate or filter this data.
+
+
+## Testing with Postman
+
+
+Create a new GET request in Postman to:
+
+
+```
+http://localhost:8000/api/tickets
+```
+
+
+You should see a JSON list of all tickets, including the 100 tickets seeded.
+
+
+## Next Steps
+
+
+Now that we have data and a URL structure, we can talk about API versioning, which will be covered in the next episode.
+
+
+
+
+How to Version Your API
+When designing an API, versioning is essential to avoid breaking clients when making changes or adding features. Even if you're building an API for yourself, versioning helps manage future updates gracefully.
+
+
+## Why Version Your API?
+
+
+- Prevent breaking changes for existing clients.
+- Clearly communicate which version clients are using.
+- Route requests to different controller versions based on the URL.
+- Simplify managing multiple API versions.
+
+
+The simplest and most straightforward approach is to include the version number in the URL, such as `/api/v1/tickets`. This makes routing and client usage explicit and easy to manage. Using headers for versioning is possible but often unnecessarily complex.
+
+
+## Organizing Your API Controllers
+
+
+Instead of mixing API controllers with web controllers, create a dedicated folder structure inside `app/Http/Controllers`:
+
+
+```
+app/Http/Controllers/
+  └── API/
+      ├── V1/
+      │   └── TicketController.php
+      ├── V2/
+      └── V3/
+```
+
+
+Each version folder contains controllers for that API version.
+
+
+## Creating a Versioned Controller
+
+
+Use Artisan to create a resource controller within the versioned folder:
+
+
+```bash
+php artisan make:controller API/V1/TicketController --resource
+```
+
+
+This scaffolds all typical resource methods (`index`, `store`, `show`, `update`, `destroy`).
+
+
+## Organizing Requests and Resources
+
+
+Similarly, organize form requests and API resources into versioned folders:
+
+
+```
+app/Http/Requests/
+  └── API/
+      └── V1/
+          ├── StoreTicketRequest.php
+          └── UpdateTicketRequest.php
+```
+
+
+Update namespaces accordingly in your request classes and controllers to reflect this structure.
+
+
+## Defining Routes for API Versions
+
+
+Instead of placing all routes in `routes/api.php`, split routes by version:
+
+
+- Keep non-versioned routes (e.g., login, register) in `api.php`.
+- Create a new file `routes/api_v1.php` for version 1 routes.
+
+
+In `routes/api_v1.php`:
+
+
+```php
+use App\Http\Controllers\API\V1\TicketController;
+
+
+Route::apiResource('tickets', TicketController::class);
+```
+
+
+Use `apiResource` instead of `resource` to avoid routes for web-specific actions like `create` and `edit`.
+
+
+## Registering Versioned Routes
+
+
+In `app/Providers/RouteServiceProvider.php`, register the versioned routes with a prefix:
+
+
+```php
+protected function mapApiV1Routes()
+{
+    Route::prefix('api/v1')
+        ->middleware('api')
+        ->namespace($this->namespace)
+        ->group(base_path('routes/api_v1.php'));
+}
+
+
+public function boot()
+{
+    parent::boot();
+
+
+    $this->mapApiRoutes();
+    $this->mapApiV1Routes();
+}
+```
+
+
+This automatically prefixes all version 1 API routes with `/api/v1`.
+
+
+## Testing the Versioned API
+
+
+Use a tool like Postman to create requests to:
+
+
+```
+http://localhost:8000/api/v1/tickets
+```
+
+
+You should receive the expected JSON response from your versioned controller.
+
+
+---
+
+
+With this structure, you can easily add new API versions by creating new folders, controllers, requests, and route files without disrupting existing clients.
+
+
+Next, focus on implementing authentication and authorization for your API.
+
+
+
+
+Authentication Using Tokens
+We can implement user authentication in various ways, but the standard approach is to use tokens. Laravel Sanctum makes it very easy to use tokens within your application.
+
+
+Sanctum is not only easy to use but also perfect for our needs. It allows us to create tokens for users and assign abilities to those tokens, giving us control over what users can and cannot do. Importantly, Sanctum is installed by default when creating a new Laravel project, so we don't have to install it separately.
+
+
+## Creating a Login Request
+
+
+Let's start by creating a login request using Artisan:
+
+
+```bash
+php artisan make:request Api/LoginUserRequest
+```
+
+
+Since we prefixed it with `Api`, the request will be placed in the `API` namespace and folder, which fits our API structure.
+
+
+In the request class, update the `authorize` method to return `true` so users can sign in:
+
+
+```php
+public function authorize()
+{
+    return true;
+}
+```
+
+
+Define validation rules for the login request:
+
+
+```php
+public function rules()
+{
+    return [
+        'email' => ['required', 'string', 'email'],
+        'password' => ['required', 'string', 'min:8'],
+    ];
+}
+```
+
+
+## Updating the AuthController
+
+
+Move the existing `AuthController` into the `API` folder to separate API authentication from web authentication. Update the namespace accordingly:
+
+
+```php
+namespace App\Http\Controllers\Api;
+
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\LoginUserRequest;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+```
+
+
+Update the API routes file (`api.php`) to reflect the new namespace.
+
+
+## Implementing the Login Method
+
+
+In the `AuthController`, create a `login` method that accepts the `LoginUserRequest`:
+
+
+```php
+public function login(LoginUserRequest $request)
+{
+    $validated = $request->validated();
+
+
+    if (!Auth::attempt($request->only('email', 'password'))) {
+        return $this->error('Invalid credentials', 401);
+    }
+
+
+    $user = User::where('email', $validated['email'])->first();
+
+
+    $tokenName = 'API Token for ' . $user->email;
+
+
+    $token = $user->createToken($tokenName)->plainTextToken;
+
+
+    return $this->success('Authenticated', ['token' => $token]);
+}
+```
+
+
+## API Response Trait Enhancements
+
+
+Add an `error` method to your API response trait to handle error responses:
+
+
+```php
+public function error(string $message, int $statusCode = 400)
+{
+    return response()->json([
+        'message' => $message,
+        'status' => 'error',
+    ], $statusCode);
+}
+```
+
+
+Modify the existing `success` method to accept optional data:
+
+
+```php
+public function success(string $message, $data = null)
+{
+    $response = [
+        'message' => $message,
+        'status' => 'success',
+    ];
+
+
+    if ($data !== null) {
+        $response['data'] = $data;
+    }
+
+
+    return response()->json($response);
+}
+```
+
+
+## Testing Authentication with Postman
+
+
+Use Postman to test the login endpoint:
+
+
+- Provide a valid email and password (e.g., `jcoss@example.com` with password `password`).
+- Ensure the `Accept` header is set to `application/json`.
+- Send the request and verify you receive a token in the response.
+
+
+This token is important as it will be used to authenticate all subsequent requests.
+
+
+## Protecting Routes with Sanctum Middleware
+
+
+In your API routes file, protect routes by applying the `auth:sanctum` middleware:
+
+
+```php
+Route::middleware('auth:sanctum')->apiResource('tickets', TicketController::class);
+```
+
+
+This ensures that only requests with a valid Sanctum token can access the tickets resource.
+
+
+## Using the Token for Authenticated Requests
+
+
+In Postman or your client, include the token as a Bearer token in the `Authorization` header for authenticated requests:
+
+
+```
+Authorization: Bearer {token}
+```
+
+
+For example, to access the tickets endpoint:
+
+
+- Set the `Accept` header to `application/json`.
+- Add the `Authorization` header with the Bearer token.
+- Send the request to receive the protected resource.
+
+
+## Summary
+
+
+- Users provide email and password only once at login.
+- They receive a token to include in all future requests.
+- This token authenticates the user for protected routes.
+- This approach is simpler and more secure than sending credentials with every request.
+
+
+In the next episode, we will look at how to revoke these tokens.
+
+
+
+
+Revoking Authentication Token
+Let's review how to manage token revocation and expiration in Laravel Sanctum.
+
+
+### Inspecting Tokens in the Database
+
+
+Tokens are stored in the `personal_access_tokens` table. Each token is linked to a user via the `tokenable_id` column. By default, tokens do not expire (`expires_at` is `null`), but you can configure expiration as needed.
+
+
+### Revoking Tokens (Logging Out)
+
+
+To sign a user out, you need to revoke the token used for the current request. There are three ways to revoke tokens:
+
+
+1. **Delete all tokens for a user:**  
+   ```php
+   $user->tokens()->delete();
+   ```  
+   This is usually not desirable because it revokes tokens used by other devices or services.
+
+
+2. **Delete a token by ID:**  
+   ```php
+   $user->tokens()->where('id', $tokenId)->delete();
+   ```  
+   This requires knowing the token ID.
+
+
+3. **Delete the current access token:**  
+   ```php
+   $request->user()->currentAccessToken()->delete();
+   ```  
+   This is the preferred method for logging out the current session.
+
+
+### Implementing Logout in AuthController
+
+
+Add a `logout` method:
+
+
+```php
+public function logout(Request $request)
+{
+    $request->user()->currentAccessToken()->delete();
+
+
+    return $this->success('Logged out successfully');
+}
+```
+
+
+Make sure your API response trait's `success` method can handle optional data by providing a default empty array.
+
+
+### Defining the Logout Route
+
+
+In `routes/api.php`, add a route protected by Sanctum middleware:
+
+
+```php
+Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
+```
+
+
+### Testing Logout with Postman
+
+
+- Create a POST request to `/logout`.
+- Set the `Authorization` header with the Bearer token.
+- Set the `Accept` header to `application/json`.
+- Send the request and expect a 200 status.
+- Verify the token is deleted from the database.
+- Subsequent requests with the revoked token should return "unauthenticated".
+
+
+### Setting Token Expiration
+
+
+When creating tokens, you can specify abilities and expiration:
+
+
+```php
+$token = $user->createToken('API Token', ['*'], now()->addMonth())->plainTextToken;
+```
+
+
+This example sets the token to expire in one month.
+
+
+### Configuring Default Expiration
+
+
+In `config/sanctum.php`, you can set a global expiration time (in minutes):
+
+
+```php
+'expiration' => 43200, // 30 days
+```
+
+
+This overrides any per-token expiration settings.
+
+
+---
+
+
+With these features, you can securely manage user authentication sessions, allowing tokens to expire and be revoked as needed.
+
+
+
+
+Designing Response Payloads
+When creating an API, one of the most important tasks is designing the payload—essentially the structure of the response data. This is crucial because clients rely on the API to provide data in a predictable and well-structured format, typically JSON.
+
+
+## Issues with Direct Model Serialization
+
+
+Often, developers simply return the model directly as JSON. While this works, it has drawbacks:
+
+
+- Sensitive information might be exposed unintentionally.
+- The structure may not follow conventions, such as using camelCase for property names in JSON.
+- Lack of control over the response format.
+
+
+## JSON API Specification
+
+
+There is no strict standard for JSON payloads, but many APIs follow the [JSON:API specification](https://jsonapi.org/), which defines a structured format for responses.
+
+
+A typical JSON:API document includes:
+
+
+- A top-level `data` key containing the resource.
+- `attributes` holding the resource's properties.
+- `relationships` for related resources.
+- `links` for URLs related to the resource.
+
+
+Following this spec is optional but recommended for consistency.
+
+
+## Using Laravel Resources
+
+
+Laravel provides API resources to help structure JSON responses.
+
+
+Generate a resource with Artisan:
+
+
+```bash
+php artisan make:resource V1/TicketResource
+```
+
+
+This creates a resource class with a `toArray` method where you define the payload structure.
+
+
+## Applying the Resource in Controller
+
+
+In your controller's index method, instead of returning raw models:
+
+
+```php
+return TicketResource::collection(Ticket::all());
+```
+
+
+This wraps each ticket in the resource, applying the structured format.
+
+
+For a single resource in the show method:
+
+
+```php
+return new TicketResource($ticket);
+```
+
+
+## Response Structure
+
+
+By default, Laravel wraps the response in a `data` key:
+
+
+```json
+{
+  "data": [
+    { /* ticket data */ },
+    ...
+  ]
+}
+```
+
+
+You can customize or remove this wrapper by setting the static `$wrap` property in the resource class.
+
+
+## Designing the Payload
+
+
+Inside `toArray`, define the structure:
+
+
+```php
+return [
+    'type' => 'ticket',
+    'id' => (string) $this->id,
+    'attributes' => [
+        'title' => $this->title,
+        'description' => $this->description,
+        'status' => $this->status,
+        'createdAt' => $this->created_at,
+        'updatedAt' => $this->updated_at,
+    ],
+    'links' => [
+        'self' => route('tickets.show', $this->id),
+    ],
+];
+```
+
+
+This approach allows you to omit sensitive or unnecessary fields and format data as needed.
+
+
+## Pagination and Metadata
+
+
+For collections, use pagination:
+
+
+```php
+return TicketResource::collection(Ticket::paginate(10));
+```
+
+
+The response will include `links` and `meta` keys for pagination info, aligning with JSON:API conventions.
+
+
+## Including Relationships
+
+
+You can include related resources in the payload:
+
+
+```php
+'relationships' => [
+    'author' => [
+        'links' => [
+            'self' => route('tickets.relationships.author', $this->id),
+            'related' => route('tickets.author', $this->id),
+        ],
+        'data' => [
+            'type' => 'user',
+            'id' => (string) $this->user_id,
+        ],
+    ],
+],
+```
+
+
+This provides clients with structured access to related data.
+
+
+## Summary
+
+
+- Design your API payloads carefully to control data exposure and structure.
+- Use Laravel API resources to format responses consistently.
+- Follow JSON:API conventions for wrapping data, attributes, links, and relationships.
+- Use pagination to handle collections efficiently.
+- Include relationships to provide richer data context.
+
+
+In the next episode, we'll explore how to conditionally include or omit data from resources to further tailor your API responses.
+
+
+
+
+Conditionally Omitting and Including Data
+Different routes often need to return different responses, even when working with similar resources. For example, the `show` and `index` routes in a ticket controller both work with tickets but display different information.
+
+
+For the `index` route, it usually makes sense to omit the ticket description because when requesting a collection of tickets, the client typically only needs key information like the title and status. The description is more relevant when viewing an individual ticket via the `show` route.
+
+
+## Conditionally Including Attributes in Resources
+
+
+Instead of creating multiple resource classes, which can lead to managing many files, Laravel's JSON resource class provides tools to conditionally include or omit attributes.
+
+
+The `when` method allows you to include a value only when a given condition is true. For example, you can include the description only when the current route is the ticket's `show` route:
+
+
+```php
+'description' => $this->when(request()->routeIs('tickets.show'), $this->description),
+```
+
+
+This way, the description is omitted in the collection response but included in the individual ticket response. This approach is clean, readable, and avoids cluttering the resource with many `if` statements.
+
+
+## Including Related User Information
+
+
+If you want to include user information related to a ticket, you should consider what user data is necessary for different requests. For a ticket, you might only want to include essential user attributes like name and email, not the full user details.
+
+
+### Setting Up User Controller and Resource
+
+
+Start by creating a user controller and resource:
+
+
+```bash
+php artisan make:controller API/V1/UsersController --resource --model=User --requests
+php artisan make:resource API/V1/UserResource
+```
+
+
+Move the generated request classes into the `API/V1` namespace and update namespaces accordingly.
+
+
+Modify the `UsersController` to return paginated user resources:
+
+
+```php
+public function index()
+{
+    return UserResource::collection(User::paginate());
+}
+
+
+public function show(User $user)
+{
+    return new UserResource($user);
+}
+```
+
+
+Remove unused methods like `create` and `edit`.
+
+
+### Defining User Resource Attributes
+
+
+In the `UserResource`, define the attributes to include:
+
+
+- Always include attributes like `name` and `email`.
+- Conditionally include sensitive attributes like `email_verified_at`, `created_at`, and `updated_at` only when the request is for user routes.
+
+
+Use the `when` method for individual attributes or `mergeWhen` to include multiple attributes conditionally:
+
+
+```php
+return [
+    'type' => 'user',
+    'id' => $this->id,
+    'attributes' => [
+        'name' => $this->name,
+        'email' => $this->email,
+        $this->mergeWhen(request()->routeIs('users.*'), [
+            'email_verified_at' => $this->email_verified_at,
+            'created_at' => $this->created_at,
+            'updated_at' => $this->updated_at,
+        ]),
+    ],
+];
+```
+
+
+### Setting Up Ticket-User Relationship
+
+
+In the `Ticket` model, define the relationship:
+
+
+```php
+public function user()
+{
+    return $this->belongsTo(User::class);
+}
+```
+
+
+In the `TicketResource`, include the related user resource:
+
+
+```php
+'includes' => new UserResource($this->user),
+```
+
+
+## JSON API Specification Considerations
+
+
+The JSON API spec suggests including related resources in a separate `included` property. However, you might prefer embedding related data directly within the resource for simplicity and clarity.
+
+
+## Testing with Postman
+
+
+Create a Postman collection for users, set the authorization bearer token at the collection level, and add requests like `GET /api/v1/users` with appropriate headers.
+
+
+When making requests, you should see the expected user data with conditional attributes included only when appropriate.
+
+
+## Next Steps
+
+
+In the next episode, we will revisit the idea of including related resources and explore how to make such inclusions opt-in, so clients can request related data only when needed. This approach helps keep responses lean and efficient.
+
+
+
+
+
+
+Using Optional Parameters to Load Optional Data
+In the last episode, we implemented an `includes` property on our ticket resource, which is great. However, the client should be able to opt into this because including related data adds size to the payload, and the client might not always want that information.
+
+
+To make this optional, we can add an `include` query parameter. For example, the client could request `/tickets?include=author` to include the author information.
+
+
+### Implementing Optional Includes
+
+
+A straightforward approach is to add a method in a base API controller to check if a relationship should be included based on the query parameter.
+
+
+Create a base controller, for example `ApiController`, with an `include` method:
+
+
+```php
+public function include(string $relationship): bool
+{
+    $include = request()->query('include');
+
+
+    if (!$include) {
+        return false;
+    }
+
+
+    $includes = explode(',', strtolower($include));
+
+
+    return in_array(strtolower($relationship), $includes);
+}
+```
+
+
+This method retrieves the `include` query parameter, splits it by commas, normalizes to lowercase, and checks if the requested relationship is included.
+
+
+### Using the Base Controller
+
+
+Make your other API controllers extend this base controller.
+
+
+In the `TicketController`'s `show` method, use the `include` method to conditionally load relationships:
+
+
+```php
+public function show(Ticket $ticket)
+{
+    if ($this->include('author')) {
+        $ticket->load('user');
+    }
+
+
+    return new TicketResource($ticket);
+}
+```
+
+
+### Updating the Ticket Resource
+
+
+In the `TicketResource`, conditionally include the related user resource only if the relationship is loaded:
+
+
+```php
+public function toArray($request)
+{
+    return [
+        // other attributes
+        'includes' => [
+            'author' => $this->whenLoaded('user', function () {
+                return new UserResource($this->user);
+            }),
+        ],
+    ];
+}
+```
+
+
+This way, the `author` key is only included if the `user` relationship was loaded.
+
+
+### Testing the Includes
+
+
+Send requests with and without the `include` parameter and verify the response includes or excludes the related data accordingly.
+
+
+### Extending to Users and Tickets
+
+
+Similarly, in the `UserController`, extend the base controller and use the `include` method to conditionally load tickets:
+
+
+```php
+public function index()
+{
+    $query = User::query();
+
+
+    if ($this->include('tickets')) {
+        $query->with('tickets');
+    }
+
+
+    return UserResource::collection($query->paginate());
+}
+```
+
+
+Add the `tickets` relationship to the `User` model:
+
+
+```php
+public function tickets()
+{
+    return $this->hasMany(Ticket::class);
+}
+```
+
+
+And in the `UserResource`, conditionally include tickets:
+
+
+```php
+public function toArray($request)
+{
+    return [
+        // other attributes
+        'includes' => [
+            'tickets' => TicketResource::collection($this->whenLoaded('tickets')),
+        ],
+    ];
+}
+```
+
+
+### Consistent Links Structure
+
+
+Adjust the links in your resources to be consistent with JSON API standards. Instead of arrays of arrays, use associative arrays with keys and URLs.
+
+
+For example, in `TicketResource`:
+
+
+```php
+'links' => [
+    'user' => route('users.show', $this->user_id),
+],
+```
+
+
+And in `UserResource`:
+
+
+```php
+'links' => [
+    'user' => route('users.show', $this->id),
+],
+```
+
+
+### Summary
+
+
+- Use an `include` query parameter to let clients opt into related data.
+- Implement a reusable `include` method in a base controller.
+- Conditionally load relationships in controllers based on the `include` parameter.
+- Conditionally include related resources in API resource classes using `whenLoaded`.
+- Ensure consistent links structure across resources.
+
+
+In the next episode, we'll explore querying and filtering data further.
+
+
+
+
+Writing Filters
+We need to provide clients the ability to filter results via query string parameters that map directly to attributes on our Ticket model. For example, filtering completed tickets by setting `status=C` in the query string.
+
+
+While straightforward implementations might check query parameters directly in controllers, this approach leads to messy code. Instead, a cleaner solution is to encapsulate filtering logic in a dedicated filter class.
+
+
+## Using a Filter Class
+
+
+We can create a `TicketFilter` class that:
+
+
+- Receives all query string parameters as filters.
+- Has methods corresponding to filterable attributes (e.g., `status`, `title`).
+- Applies these filters to a query builder.
+
+
+Example usage in a controller:
+
+
+```php
+public function index(TicketFilter $filters)
+{
+    $tickets = Ticket::filter($filters)->paginate();
+    return TicketResource::collection($tickets);
+}
+```
+
+
+Here, `filter` is a local scope on the Ticket model that delegates to the filter class.
+
+
+## Implementing the Filter Scope and Class
+
+
+In the Ticket model:
+
+
+```php
+public function scopeFilter($query, $filters)
+{
+    return $filters->apply($query);
+}
+```
+
+
+The abstract `QueryFilter` class (in `app/Http/Filters/V1/QueryFilter.php`) handles:
+
+
+- Storing the query builder and request.
+- Iterating over request parameters.
+- Calling methods matching parameter names if they exist.
+
+
+```php
+abstract class QueryFilter
+{
+    protected $builder;
+    protected $request;
+
+
+    public function __construct(Request $request)
+    {
+        $this->request = $request;
+    }
+
+
+    public function apply($builder)
+    {
+        $this->builder = $builder;
+
+
+        foreach ($this->request->all() as $name => $value) {
+            if (method_exists($this, $name)) {
+                $this->$name($value);
+            }
+        }
+
+
+        return $this->builder;
+    }
+}
+```
+
+
+The `TicketFilter` class extends `QueryFilter` and defines filter methods:
+
+
+```php
+class TicketFilter extends QueryFilter
+{
+    public function status($value)
+    {
+        $statuses = explode(',', $value);
+        $this->builder->whereIn('status', $statuses);
+    }
+
+
+    public function title($value)
+    {
+        $like = str_replace('*', '%', $value);
+        $this->builder->where('title', 'like', $like);
+    }
+
+
+    public function created_at($value)
+    {
+        $dates = explode(',', $value);
+        if (count($dates) > 1) {
+            $this->builder->whereBetween('created_at', $dates);
+        } else {
+            $this->builder->whereDate('created_at', $value);
+        }
+    }
+
+
+    public function updated_at($value)
+    {
+        $dates = explode(',', $value);
+        if (count($dates) > 1) {
+            $this->builder->whereBetween('updated_at', $dates);
+        } else {
+            $this->builder->whereDate('updated_at', $value);
+        }
+    }
+
+
+    public function include($value)
+    {
+        $this->builder->with($value);
+    }
+}
+```
+
+
+## Benefits
+
+
+- Clear separation of filtering logic.
+- Supports multiple filters simultaneously.
+- Supports filtering by multiple statuses or date ranges.
+- Enables inclusion of related models via `include` parameter.
+- Keeps controllers clean and focused.
+
+
+## Filtering by User Tickets
+
+
+To filter tickets by user, it's better to start from the User model and access tickets via relationships, then apply filters as needed.
+
+
+This approach will be covered in the next episode.
+
+
+
+
+Using (and Filtering) Nested Resources
+In the previous episode, we built a ticket filtering system that allows filtering tickets by attributes like status, title, created at, and updated at. However, filtering tickets by their author was missing.
+
+
+Instead of filtering tickets through the tickets endpoint by user ID, it's more logical to access tickets via the user resource. This means creating an endpoint like `/authors/{author}/tickets` to get tickets for a specific author, and then applying ticket filters on that subset.
+
+
+### Refactoring for Authors
+
+
+- Rename the `users` route and controller to `authors` to reflect the distinction between different user roles (e.g., author vs. assignee).
+- Update the controller parameter names from `user` to `author`.
+- Adjust resource classes and routes accordingly.
+
+
+### Nested Resource Controller for Author Tickets
+
+
+Create a nested resource controller `AuthorTicketsController` to handle tickets belonging to a specific author:
+
+
+```bash
+php artisan make:controller AuthorTicketsController --resource
+```
+
+
+Define routes for nested resources:
+
+
+```php
+Route::apiResource('authors.tickets', AuthorTicketsController::class);
+```
+
+
+### AuthorTicketsController Index Method
+
+
+Fetch tickets for the given author and paginate results:
+
+
+```php
+public function index(Author $author)
+{
+    $tickets = Ticket::where('user_id', $author->id)
+        ->filter(request()->all())
+        ->paginate();
+
+
+    return TicketResource::collection($tickets);
+}
+```
+
+
+This returns a filtered, paginated list of tickets belonging to the specified author.
+
+
+### Testing the Endpoint
+
+
+- Request `/api/authors/{author_id}/tickets` to get tickets for that author.
+- Apply filters like status to narrow down results.
+- Verify that the tickets returned are correctly filtered and belong to the author.
+
+
+---
+
+
+This approach cleanly separates concerns by treating authors as a resource and tickets as their nested resource, allowing for intuitive and RESTful API design. In the next episode, sorting capabilities will be added to enhance data querying further.
+
+
+
+
+Sorting Data
+In this episode, we are going to implement the ability to sort our data. But before we do that, we need to get our User model and our Author controller up to speed regarding filtering.
+
+
+Let's start with our User model and create a scopeFilter method so that we get the Eloquent query builder. Then we will get our query filter to call the apply method and pass in the builder. This will kickstart the process, and then we just need to create our Author filter.
+
+
+We can copy our Ticket filter and rename it to Author filter. Of course, we need to change the name of the class, but this will give us much of the functionality we need. For example, createdAt and updatedAt filters remain the same, so no changes are needed there. The include filter is also the same.
+
+
+Status filtering differs, but we can reuse the existing functionality to filter based on a set of IDs by changing the method name and the database column queried. Similarly, the title filter is the same as the email filter, allowing filtering based on partial email matches. We also have a name attribute, so we copy and paste the method, rename it to name, and set the column to name.
+
+
+Now we have our Author filter ready.
+
+
+Next, in the Author controller, we update the index method to rely on the Author filter instead of manually including all filtering logic. We call User::filter($filters) and then paginate the results.
+
+
+To verify, we test filtering on the ID with values 1, 6, and 10 (since we only have 10 users). The filter returns the expected users, confirming our user filter works correctly.
+
+
+## Sorting Implementation
+
+
+Sorting will be provided via the query string using a single `sort` parameter. We could have used a more verbose approach with keys and values for each column and direction, but that quickly becomes cumbersome, especially for multiple columns.
+
+
+Instead, we will use a simple comma-separated list for the `sort` parameter. For example:
+
+
+```
+sort=title,status
+```
+
+
+This sorts by title ascending, then status ascending by default. To specify descending order, prefix the column with a minus sign:
+
+
+```
+sort=-title,status
+```
+
+
+This approach is clean and simple.
+
+
+### Adding Sorting to the Query Filter
+
+
+Since we already have plumbing to parse query string parameters, we add sorting inside the QueryFilter class.
+
+
+We reorder methods alphabetically for clarity.
+
+
+We add a protected method `sort()` that:
+
+
+- Retrieves the `sort` parameter value.
+- Converts it into an array by exploding on commas.
+- Iterates over each sort attribute.
+- Determines the sort direction (default ascending).
+- If the attribute starts with a minus sign, direction is descending, and the minus sign is removed from the attribute name.
+- Applies the sorting to the query builder using `orderBy`.
+
+
+Example code snippet for the sorting logic:
+
+
+```php
+protected function sort()
+{
+    $sortAttributes = explode(',', $this->request->get('sort', ''));
+
+
+    foreach ($sortAttributes as $sortAttribute) {
+        $direction = 'asc';
+
+
+        if (str_starts_with($sortAttribute, '-')) {
+            $direction = 'desc';
+            $sortAttribute = substr($sortAttribute, 1);
+        }
+
+
+        $this->builder->orderBy($sortAttribute, $direction);
+    }
+}
+```
+
+
+Testing in Postman confirms sorting by title ascending and descending works as expected, as does sorting by status and title together.
+
+
+### Handling Invalid Sort Attributes
+
+
+If someone tries to sort by a non-existent column (e.g., `sort=whatever`), an error occurs because the column does not exist in the database.
+
+
+To prevent this, we create a whitelist of sortable columns.
+
+
+Inside the QueryFilter class, we add a `sortable` property initialized as an empty array.
+
+
+In the TicketFilter class, we override this property to specify allowed sortable columns, e.g.:
+
+
+```php
+protected $sortable = ['title', 'status'];
+```
+
+
+Before applying sorting, we check if the sort attribute is in the `sortable` array. If not, we skip it.
+
+
+```php
+if (!in_array($sortAttribute, $this->sortable)) {
+    continue;
+}
+```
+
+
+This prevents errors from invalid sort columns.
+
+
+### Supporting Attribute to Column Name Mapping
+
+
+Some attributes like `createdAt` are camelCase, but the database columns use snake_case (`created_at`). To handle this, we modify the `sortable` property to be an associative array mapping attribute names to database columns:
+
+
+```php
+protected $sortable = [
+    'title',
+    'status',
+    'createdAt' => 'created_at',
+    'updatedAt' => 'updated_at',
+];
+```
+
+
+In the sorting method, we check if the attribute is a key in the array. If so, we use the mapped column name; otherwise, we use the attribute as-is.
+
+
+Example:
+
+
+```php
+if (!array_key_exists($sortAttribute, $this->sortable) && !in_array($sortAttribute, $this->sortable)) {
+    continue;
+}
+
+
+$columnName = $this->sortable[$sortAttribute] ?? $sortAttribute;
+
+
+$this->builder->orderBy($columnName, $direction);
+```
+
+
+This allows sorting by attributes like `createdAt` while using the correct database column.
+
+
+### Testing Sorting with Mapped Attributes
+
+
+Adding `createdAt` and `updatedAt` to the sortable array and testing sorting by `createdAt` descending works correctly.
+
+
+Fixing typos like using `createdAt` instead of `createAt` is important.
+
+
+Sorting results show expected order by date and title.
+
+
+## Applying Sorting to Author Filter
+
+
+We copy the sortable array setup from TicketFilter to AuthorFilter, specifying sortable columns such as `name`, `email`, `createdAt`, and `updatedAt`. Sorting by `id` is optional.
+
+
+Since the sorting logic is tested and working on tickets, it will work similarly for authors.
+
+
+## Using Sorting in Nested Controllers
+
+
+In nested controllers like AuthorTicketsController, we can include both filtering and sorting capabilities.
+
+
+For example, sorting tickets by title descending works as expected, thanks to the query filter's built-in sorting support.
+
+
+---
+
+
+This completes the implementation of sorting functionality integrated with filtering, supporting multiple columns, ascending/descending order, attribute-to-column mapping, and safe handling of invalid sort parameters.
+
+
+Creating Resources with Post Requests
+We have spent a lot of time focusing on fetching data. We can fetch collections of data, filter them, sort them, and fetch individual resources. Now, we need to focus on everything else, such as creating, editing, and deleting resources. This episode focuses on creating resources.
+
+
+Creating resources is done through a POST request, which is handled by the `store` method on our controllers. When we created our controllers, we also created request classes, such as the `StoreTicketRequest`. This class validates the POST request data before storing it in the database.
+
+
+### Authorization and Validation Setup
+
+
+Start by setting the `authorize` method to return `true`. In a typical application, this method would check if the user is authenticated, but since the Sanctum middleware protects these controllers, unauthorized clients cannot access them.
+
+
+```php
+public function authorize()
+{
+    return true;
+}
+```
+
+
+Next, define validation rules based on the expected JSON API payload format. The client sends a request with a `data` object containing `attributes` (like `title`, `description`, and `status`) and a `relationships` object (to specify the author ID).
+
+
+Validation rules might look like this:
+
+
+```php
+public function rules()
+{
+    return [
+        'data' => ['required', 'array'],
+        'data.attributes' => ['required', 'array'],
+        'data.attributes.title' => ['required', 'string'],
+        'data.attributes.description' => ['required', 'string'],
+        'data.attributes.status' => ['required', 'string', 'in:A,C,H,X'],
+        'data.relationships.author.data.id' => ['required', 'integer'],
+    ];
+}
+```
+
+
+The `status` field must be one of the valid values:  
+- `A` for active  
+- `C` for completed  
+- `H` for on hold  
+- `X` for canceled  
+
+
+### Testing the POST Request
+
+
+Create a POST request to `/tickets` with the appropriate headers:
+
+
+- Authorization: Bearer token  
+- Accept: application/json  
+
+
+Sending an empty body will return validation errors indicating which fields are required.
+
+
+Example JSON payload:
+
+
+```json
+{
+  "data": {
+    "attributes": {
+      "title": "First Ticket",
+      "description": "This is the first ticket we created",
+      "status": "A"
+    },
+    "relationships": {
+      "author": {
+        "data": {
+          "id": 1
+        }
+      }
+    }
+  }
+}
+```
+
+
+If an invalid status is provided (e.g., `"T"`), the validation will fail.
+
+
+### Custom Validation Messages
+
+
+To provide clearer feedback, define a `messages` method in the request class:
+
+
+```php
+public function messages()
+{
+    return [
+        'data.attributes.status.in' => 'The status value is invalid. Please use A, C, H, or X.',
+    ];
+}
+```
+
+
+This custom message informs the client exactly why the status is invalid.
+
+
+### Handling the Store Logic in the Controller
+
+
+In the ticket controller's `store` method, validation is already handled by the request class. After validation, check if the provided user exists:
+
+
+```php
+try {
+    $user = User::findOrFail($request->input('data.relationships.author.data.id'));
+} catch (ModelNotFoundException $e) {
+    return $this->errorResponse('User not found', 'The provided user ID does not exist.');
+}
+```
+
+
+> Note: The `errorResponse` method is assumed to be part of a trait used in the API controller to standardize API responses.
+
+
+Returning a 200 HTTP status code even on errors is a common practice in some APIs to obscure server errors and improve security by not revealing status codes that attackers might target.
+
+
+### Creating the Ticket Record
+
+
+Once the user is verified, create the ticket record:
+
+
+```php
+$ticket = Ticket::create([
+    'title' => $request->input('data.attributes.title'),
+    'description' => $request->input('data.attributes.description'),
+    'status' => $request->input('data.attributes.status'),
+    'user_id' => $request->input('data.relationships.author.data.id'),
+]);
+```
+
+
+Make sure to add these fields to the `$fillable` array in the `Ticket` model:
+
+
+```php
+protected $fillable = ['title', 'description', 'status', 'user_id'];
+```
+
+
+Return the newly created ticket resource:
+
+
+```php
+return new TicketResource($ticket);
+```
+
+
+### Testing with Different User IDs
+
+
+- Using a non-existent user ID returns the custom error message.
+- Using a valid user ID creates the ticket successfully.
+
+
+### Creating Tickets via Author Tickets Controller
+
+
+We also want to create tickets using the URL pattern `/authors/{author}/tickets` with a POST request.
+
+
+Duplicate the existing POST request test, rename it to `POST user ticket`, and adjust the payload to exclude the `relationships` part since the author ID is in the URL.
+
+
+Modify the validation rules in the `StoreTicketRequest` to conditionally require the author ID only for the `/tickets` route:
+
+
+```php
+public function rules()
+{
+    $rules = [
+        'data' => ['required', 'array'],
+        'data.attributes' => ['required', 'array'],
+        'data.attributes.title' => ['required', 'string'],
+        'data.attributes.description' => ['required', 'string'],
+        'data.attributes.status' => ['required', 'string', 'in:A,C,H,X'],
+    ];
+
+
+    if ($this->routeIs('tickets.store')) {
+        $rules['data.relationships.author.data.id'] = ['required', 'integer'];
+    }
+
+
+    return $rules;
+}
+```
+
+
+### Updating the Author Tickets Controller
+
+
+Copy the `store` method from the tickets controller to the author tickets controller. Adjust it to accept the author ID from the route parameter instead of the request payload.
+
+
+Remove the try-catch for user lookup since the author ID is guaranteed by the route.
+
+
+Example:
+
+
+```php
+public function store(StoreTicketRequest $request, $authorId)
+{
+    $ticket = Ticket::create([
+        'title' => $request->input('data.attributes.title'),
+        'description' => $request->input('data.attributes.description'),
+        'status' => $request->input('data.attributes.status'),
+        'user_id' => $authorId,
+    ]);
+
+
+    return new TicketResource($ticket);
+}
+```
+
+
+### Final Testing
+
+
+Send a POST request to `/authors/6/tickets` with the appropriate payload (without the relationships part). The ticket should be created successfully, and the response will include the new ticket data.
+
+
+Now, tickets can be created both via the tickets controller and the author tickets controller.
+
+
+In the next episode, we will cover how to delete resources.
+
+
+
+
+Deleting Resources with Delete Requests
+Deleting resources in an API is straightforward but requires careful handling to ensure proper responses and security.
+
+
+## Handling Delete Requests
+
+
+When deleting a resource, such as a ticket, you typically:
+
+
+- Accept an ID parameter instead of the full model instance.
+- Use Eloquent's `findOrFail` method to attempt to find the resource.
+- If found, delete the resource.
+- Return a success response.
+- If not found, catch the `ModelNotFoundException` and return a 404 response with a generic message.
+
+
+Example delete method:
+
+
+```php
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+
+
+public function destroy($ticketId)
+{
+    try {
+        $ticket = Ticket::findOrFail($ticketId);
+        $ticket->delete();
+
+
+        return response()->json(['message' => 'Ticket successfully deleted'], 200);
+    } catch (ModelNotFoundException $e) {
+        return response()->json(['error' => 'Ticket cannot be found'], 404);
+    }
+}
+```
+
+
+This approach avoids exposing unnecessary details and provides consistent error handling.
+
+
+## Handling Show Requests Similarly
+
+
+For showing a resource, wrap the retrieval in a try-catch block using `findOrFail` to return a 404 if the resource doesn't exist:
+
+
+```php
+public function show($ticketId)
+{
+    try {
+        $ticket = Ticket::findOrFail($ticketId);
+        return new TicketResource($ticket);
+    } catch (ModelNotFoundException $e) {
+        return response()->json(['error' => 'Ticket cannot be found'], 404);
+    }
+}
+```
+
+
+## Deleting Nested Resources
+
+
+For nested resources, such as deleting a ticket belonging to a specific user:
+
+
+- Verify the resource exists.
+- Check that it belongs to the specified user.
+- If both conditions are met, delete the resource.
+- Otherwise, return a 404 response.
+
+
+Example:
+
+
+```php
+public function destroy($authorId, $ticketId)
+{
+    try {
+        $ticket = Ticket::findOrFail($ticketId);
+
+
+        if ($ticket->user_id != $authorId) {
+            return response()->json(['error' => 'Ticket cannot be found'], 404);
+        }
+
+
+        $ticket->delete();
+
+
+        return response()->json(['message' => 'Ticket successfully deleted'], 200);
+    } catch (ModelNotFoundException $e) {
+        return response()->json(['error' => 'Ticket cannot be found'], 404);
+    }
+}
+```
+
+
+Ensure your controller extends the appropriate base API controller to inherit necessary traits and methods.
+
+
+---
+
+
+This pattern ensures your API handles deletion securely and gracefully, providing clear success or error messages without exposing internal details.
+
+
+In the next episode, we'll focus on editing resources.
+
+
+
+
+Replacing Resources with Put Requests
+The update method handles two types of requests: PATCH and PUT. PATCH requests update specific fields of a ticket, such as the title or description, while PUT requests replace all data in the ticket, effectively overwriting it.
+
+
+Because these are conceptually different operations, it's best to separate them into two methods: `update` for partial updates and `replace` for full replacements.
+
+
+## Creating the Replace Request
+
+
+Start by creating a `ReplaceTicketRequest` class by copying the existing `StoreTicketRequest`. The main difference is that all fields are required in the replace request, since the entire ticket is being replaced.
+
+
+Ensure validation rules require all attributes like title, description, status, and author ID.
+
+
+You can reuse the `messages` method for custom validation messages.
+
+
+## Updating Routes
+
+
+In your API routes file, group routes under the `auth:sanctum` middleware to clean up the code.
+
+
+Exclude the `update` route from the resource routes for tickets, then define a separate PUT route for replacing tickets:
+
+
+```php
+Route::middleware('auth:sanctum')->group(function () {
+    Route::apiResource('tickets', TicketController::class)->except(['update']);
+    Route::put('tickets/{ticket}', [TicketController::class, 'replace']);
+});
+```
+
+
+Do the same for author tickets.
+
+
+## Implementing the Replace Method
+
+
+In the `TicketController`, implement the `replace` method:
+
+
+- Use `findOrFail` to fetch the ticket by ID.
+- If not found, return a custom 404 message.
+- Update the ticket with all attributes from the request.
+- Return the updated ticket resource.
+
+
+Example:
+
+
+```php
+public function replace(ReplaceTicketRequest $request, $ticketId)
+{
+    $ticket = Ticket::find($ticketId);
+    if (!$ticket) {
+        return response()->json(['message' => 'Ticket not found'], 404);
+    }
+
+
+    $ticket->update($request->validated());
+
+
+    return new TicketResource($ticket);
+}
+```
+
+
+## Testing the Replace Method
+
+
+Use Postman or similar to:
+
+
+- Create a new ticket via POST.
+- Send a PUT request to replace the ticket, modifying all fields.
+- Verify validation errors occur if required fields are missing.
+- Confirm the ticket updates correctly.
+
+
+## Handling Description Visibility
+
+
+In your `TicketResource`, you might conditionally show the description only on certain routes (e.g., `tickets.show`). Since the replace method is a new route, adjust the logic to include the description there as well, or invert the condition to exclude it only on index routes.
+
+
+## Implementing Replace for Author Tickets
+
+
+Copy the `replace` method to the `AuthorTicketsController`. Adjust parameters to accept both author ID and ticket ID.
+
+
+Ensure the ticket belongs to the author before updating. If not, handle the error appropriately (e.g., return a 403 or custom message).
+
+
+Update the routes accordingly to handle PUT requests for author tickets.
+
+
+## Summary
+
+
+You have now implemented full replacement of tickets via PUT requests, separate from partial updates via PATCH. This approach clarifies intent and aligns with RESTful principles.
+
+
+In the next episode, you'll implement the `update` method to handle partial updates.
+
+
+
+
+Updating Resources with Patch Requests
+In the previous episode, we implemented the replace methods on the TicketController and the AuthorTicketsController to handle PUT requests. Now, we need to handle PATCH requests by implementing the update method.
+
+
+Handling PATCH requests is more involved than PUT requests. A PUT request typically includes all data attributes and replaces the entire resource, while a PATCH request may include only one or a few attributes to update. Therefore, with PATCH, we must check which attributes are provided in the request and update only those.
+
+
+To keep the controller clean and avoid numerous if statements checking for each attribute, we can delegate this responsibility to the request class. We will create a method called `mappedAttributes` on the request that inspects the input data and returns an array containing only the attributes that need to be updated.
+
+
+This approach works well for PATCH, PUT, and POST requests because:
+
+
+- PATCH: only some attributes are updated.
+- PUT: all attributes are replaced.
+- POST: all attributes are required.
+
+
+### Refactoring the Controller Methods
+
+
+Instead of building the model array inside the controller, we will call the `mappedAttributes` method from the request and pass its result to the update method.
+
+
+For example, in the update method:
+
+
+```php
+public function update(UpdateTicketRequest $request, Ticket $ticket)
+{
+    $ticket->update($request->mappedAttributes());
+    return response()->json($ticket);
+}
+```
+
+
+### Creating a Base Ticket Request
+
+
+Since multiple ticket requests (store, update, replace) share similar logic, it makes sense to create a base request class.
+
+
+- Copy the ReplaceTicketRequest and rename it to BaseTicketRequest.
+- Remove the `authorize` and `rules` methods, as these will be handled in child classes.
+- Keep the `messages` method for custom validation messages, since it will be shared.
+- Have StoreTicketRequest, UpdateTicketRequest, and ReplaceTicketRequest extend BaseTicketRequest.
+
+
+### Implementing the `mappedAttributes` Method
+
+
+Inside the BaseTicketRequest, define the `mappedAttributes` method:
+
+
+```php
+public function mappedAttributes()
+{
+    $attributeMap = [
+        'title' => 'title',
+        'description' => 'description',
+        'status' => 'status',
+        'authorId' => 'author_id',
+        'createdAt' => 'created_at',
+        'updatedAt' => 'updated_at',
+    ];
+
+
+    $attributesToUpdate = [];
+
+
+    foreach ($attributeMap as $inputKey => $modelAttribute) {
+        if ($this->has($inputKey)) {
+            $attributesToUpdate[$modelAttribute] = $this->input($inputKey);
+        }
+    }
+
+
+    return $attributesToUpdate;
+}
+```
+
+
+This method maps input keys to model attributes, checks if the request contains each key, and builds an array of attributes to update.
+
+
+### Updating the Request Rules
+
+
+In the UpdateTicketRequest, adjust the rules to use `sometimes|required` instead of `required`, since PATCH requests may not include all attributes:
+
+
+```php
+public function rules()
+{
+    return [
+        'title' => 'sometimes|required|string',
+        'description' => 'sometimes|required|string',
+        'status' => 'sometimes|required|string',
+        'authorId' => 'sometimes|required|integer',
+    ];
+}
+```
+
+
+### Testing the PATCH Request
+
+
+Using Postman or a similar tool, create a PATCH request to update only some attributes of a ticket:
+
+
+- Change the request method to PATCH.
+- Include only the attributes you want to update, e.g., `title` and `status`.
+- Send the request and verify that only the specified attributes are updated.
+
+
+### Applying Changes to AuthorTicketsController
+
+
+Repeat the same refactoring for the AuthorTicketsController:
+
+
+- Copy the replace method and rename it to update.
+- Change the request to UpdateTicketRequest.
+- Use the request's `mappedAttributes` method to update the ticket.
+- Ensure the ticket belongs to the author before updating.
+
+
+### Summary
+
+
+- PATCH requests update only provided attributes, unlike PUT requests which replace all attributes.
+- Use a `mappedAttributes` method in the request class to cleanly extract only the attributes to update.
+- Create a base request class to share common logic among ticket requests.
+- Adjust validation rules to use `sometimes|required` for PATCH requests.
+- Test PATCH requests to confirm partial updates work as expected.
+
+
+In the next episode, we will work with token abilities to control user permissions.
+
+
+
+
+Using Policies for User Authorization
+Before diving into token abilities, it's important to understand user authorization more broadly. Authorization isn't just about whether a user can perform an action; it's about whether they can perform that action on a specific resource.
+
+
+For example, consider a ticket with an ID of 20 authored by a user with ID 1. Typically, you want to restrict editing this ticket to either the author or users with manager or admin roles. No one else should be able to edit it.
+
+
+## Challenges with Authorization in Controllers
+
+
+You might be tempted to put all authorization logic inside your controller, checking token abilities and verifying if the user is the author. However, this approach can quickly bloat your controllers as criteria grow, making them harder to maintain.
+
+
+## Using Policies for Authorization
+
+
+A better approach is to centralize authorization logic in **policies**. Policies allow you to define authorization rules for specific models in one place. You can then use Laravel's `authorize` method in controllers to check abilities against these policies.
+
+
+If authorization fails, Laravel throws an authorization exception, which you can catch and handle appropriately (e.g., returning a 401 response).
+
+
+## Creating and Registering Policies
+
+
+Create a policy using Artisan:
+
+
+```bash
+php artisan make:policy TicketPolicy
+```
+
+
+Because different versions of your application might require different policies, you can version them (e.g., `TicketPolicyV1`, `TicketPolicyV2`).
+
+
+Register the policy in `AuthServiceProvider` by mapping the model to the policy class:
+
+
+```php
+protected $policies = [
+    \App\Models\Ticket::class => \App\Policies\TicketPolicy::class,
+];
+```
+
+
+You can register multiple policies for the same model (e.g., for different versions), but Laravel's `authorize` method doesn't know which one to use by default.
+
+
+## Handling Multiple Policy Versions
+
+
+One way to specify which policy to use is by passing an array as the second argument to `authorize`, including the model and the policy class:
+
+
+```php
+$this->authorize('update', [$ticket, TicketPolicyV1::class]);
+```
+
+
+However, this approach requires specifying the policy every time you authorize, which can be repetitive.
+
+
+## Simplifying Authorization with a Custom Method
+
+
+To keep things simple, create an `isAble` method in a base API controller. This method wraps the `authorize` call and uses a protected `$policyClass` property to specify which policy to use.
+
+
+Example:
+
+
+```php
+protected $policyClass;
+
+
+public function isAble(string $ability, $model)
+{
+    return $this->authorize($ability, [$model, $this->policyClass]);
+}
+```
+
+
+In your controller, set the `$policyClass` property:
+
+
+```php
+protected $policyClass = \App\Policies\TicketPolicy::class;
+```
+
+
+Then, in your action methods, call `isAble`:
+
+
+```php
+public function update(Request $request, Ticket $ticket)
+{
+    $this->isAble('update', $ticket);
+    // Proceed with update...
+}
+```
+
+
+## Implementing the Policy Method
+
+
+In your policy class, define methods matching the abilities you want to check. For example, for the `update` ability:
+
+
+```php
+public function update(User $user, Ticket $ticket)
+{
+    return $user->id === $ticket->user_id;
+}
+```
+
+
+This method checks if the authenticated user is the owner of the ticket.
+
+
+## Testing Authorization
+
+
+- When the authenticated user owns the ticket, authorization passes, and the update proceeds.
+- When the ticket belongs to another user, authorization fails, and a 401 response is returned.
+
+
+## Summary
+
+
+- Authorization should consider both the action and the specific resource.
+- Policies centralize authorization logic, keeping controllers clean.
+- Multiple policy versions can be handled by specifying the policy class in authorization calls.
+- A custom `isAble` method simplifies authorization checks.
+- Define ability methods in policies to encapsulate authorization rules.
+
+
+In the next lesson, token abilities will be assigned and checked using this authorization setup.
+
+
+
+
+Controlling Access with Token Abilities
+In the previous episode, we implemented a policy that only allows users to edit their own tickets. However, there are cases where a user, such as a manager, should be able to edit someone else's ticket. Managers aren't the only users with such privileges; admins or other special users might also need this capability.
+
+
+Checking for each user type individually quickly becomes unsustainable as more roles are added. This is where roles typically come into play: if a user belongs to a role with ticket update permissions, they can update tickets. But roles have their own complexities, such as needing to implement a role system or use a package.
+
+
+In our case, since we're using Sanctum tokens, we can leverage the built-in permission system—called abilities—that we assign to tokens when creating them. For example, when a manager signs in, their token might have abilities like `ticket:create` and `ticket:update`. A normal user might only have permission to update their own tickets.
+
+
+This approach is flexible and can be extended to allow users to create tokens with specific permissions. Laravel Jetstream, for example, supports this out of the box.
+
+
+### Implementing an Abilities Class
+
+
+To manage abilities cleanly, we create an `Abilities` class inside a `Permissions` folder, versioned as `V1`. This class defines string constants for each ability to avoid repeating strings throughout the application and reduce human error.
+
+
+Example constants include:
+
+
+- `CREATE_TICKET = 'ticket:create'`
+- `UPDATE_TICKET = 'ticket:update'`
+- `UPDATE_OWN_TICKET = 'ticket:own-update'`
+- `DELETE_TICKET = 'ticket:delete'`
+- `DELETE_OWN_TICKET = 'ticket:own-delete'`
+
+
+Similarly, abilities for user management like `USER_CREATE`, `USER_UPDATE`, etc., can be defined.
+
+
+The class also includes a static method `getAbilities($user)` that returns the abilities for a given user. For example, if the user is a manager (determined by a flag on the user model), they receive all relevant abilities. Otherwise, normal users get limited abilities like creating tickets and updating or deleting only their own tickets.
+
+
+### Updating the User Model and Database
+
+
+We add a boolean `is_manager` field to the users table with a default of false. In the database seeder, we create a manager user with this flag set to true.
+
+
+### Applying Abilities in Policies and Controllers
+
+
+In the ticket policy, we check if the user's token has the ability to update any ticket (`UPDATE_TICKET`). If so, we allow it. Otherwise, if the token has the ability to update their own ticket (`UPDATE_OWN_TICKET`), we check if the ticket belongs to them.
+
+
+Similar logic applies for deleting and replacing tickets, with appropriate abilities checked.
+
+
+In the controller methods (`store`, `replace`, `delete`), we apply these policies to authorize actions.
+
+
+### Testing the Implementation
+
+
+Using tools like Postman, we test signing in as different users and verify their tokens have the correct abilities. For example, a normal user can update only their own tickets, while a manager can update any ticket.
+
+
+### Summary
+
+
+Using Sanctum token abilities combined with a centralized `Abilities` class allows fine-grained, flexible permission management. Managers can have broad permissions, while normal users have restricted capabilities. This approach scales well and reduces complexity compared to role-based systems.
+
+
+In the next episode, we'll explore how to restrict users to updating only certain fields on tickets.
+
+
+
+
+Applying Granular Permissions
+Token abilities in Laravel allow for granular permission checks anywhere in your application. For example, when updating a ticket, a typical user should only be able to update their own tickets and only specific fields like the title, description, or status—not the author ID.
+
+
+### Handling Attribute Mapping and Permissions
+
+
+The `mappedAttributes` method takes request data and maps it to model attributes. If a user submits both a title and an author ID, the map would include both, potentially allowing unauthorized changes.
+
+
+One approach is to conditionally exclude the author ID from the map if the user lacks the `update own ticket` ability. However, since `mappedAttributes` is used in multiple places (update, store, replace), adding route-specific logic here can become messy.
+
+
+Moreover, silently dropping unauthorized fields can lead to confusing behavior for clients, who might think their request succeeded when it actually ignored some data.
+
+
+### Validating Permissions in Form Requests
+
+
+A better place to enforce such restrictions is in the form request validation. For example, in the `UpdateTicketRequest` class, you can modify the validation rules to prohibit the `author_id` field if the user has the `update own ticket` ability:
+
+
+```php
+public function rules()
+{
+    $rules = [
+        // other rules...
+    ];
+
+
+    if ($this->user()->tokenCan('update own ticket')) {
+        $rules['author_id'] = ['prohibited'];
+    }
+
+
+    return $rules;
+}
+```
+
+
+This way, if a client submits an `author_id` when they shouldn't, the request will be rejected with a validation error.
+
+
+### Handling the Asterisk Ability
+
+
+Be aware that assigning an asterisk (`*`) ability grants all permissions, including `update own ticket`. This means admins with the asterisk ability will pass the above check. You may want to avoid assigning asterisk abilities or handle this case explicitly.
+
+
+### Updating Store Requests
+
+
+Similarly, in the `StoreTicketRequest`, define validation rules for `author_id`:
+
+
+```php
+public function rules()
+{
+    $rules = [
+        'author_id' => ['required', 'integer', 'exists:users,id'],
+        // other rules...
+    ];
+
+
+    if ($this->user()->tokenCan('create ticket')) {
+        $rules['author_id'][] = 'in:' . $this->user()->id;
+    }
+
+
+    return $rules;
+}
+```
+
+
+This ensures that users can only create tickets assigned to themselves unless they have broader permissions.
+
+
+### Updating Policies and Controllers
+
+
+Update your policies to check for both general and "own" abilities:
+
+
+```php
+public function store(User $user)
+{
+    return $user->can('create ticket') || $user->can('create own ticket');
+}
+```
+
+
+In controllers, use the policy with the model class:
+
+
+```php
+$this->authorize('store', Ticket::class);
+```
+
+
+### Testing and Verification
+
+
+- Test that users cannot update tickets they don't own.
+- Test that users can update their own tickets.
+- Test validation errors when unauthorized fields are submitted.
+- Ensure tickets are created with correct author IDs.
+
+
+### Summary
+
+
+- Use form request validation to prohibit unauthorized fields.
+- Avoid silently dropping fields in attribute mapping.
+- Handle "own" abilities separately from general abilities.
+- Be cautious with wildcard (`*`) abilities.
+- Update policies and controllers accordingly.
+
+
+This approach leads to clearer, more secure permission handling in your Laravel application.
+
+
+
+
+Implementing the AuthorTicketsController
+We are now primarily finished with the TicketController and will focus on the Author's TicketController, which has similar functionality with a few differences.
+
+
+### Store Method Adjustments
+
+
+Start with the `store` method. Reorder parameters to keep the request object first, consistent with other methods like `replace` and `update`.
+
+
+The main changes will be in the `StoreTicketRequest`. Since the author ID is part of the URL, it doesn't need to be included in the request payload. Although including it could maintain consistency, it's unnecessary because the user resource is already identified.
+
+
+Keep validation rules the same but remove route-based checks. Instead, ensure users can only create tickets for themselves by validating the user ID accordingly.
+
+
+Override the `prepareForValidation` method to merge the author ID from the route into the request data when the route is `authors.tickets.store`.
+
+
+### Author Tickets Controller
+
+
+Copy the `store` method code from the TicketController into the Author Tickets Controller. 
+
+
+Since `mappedAttributes` only iterates over JSON attributes, extend it to accept additional attributes (like the author from the route) by merging arrays. This allows overriding or adding attributes from the route.
+
+
+### Replace Method Improvements
+
+
+Refactor the `replace` method to fetch the ticket by both ticket ID and author ID in a single query, removing the need to check user IDs separately.
+
+
+Mapped attributes remain unchanged since the replace request expects the full resource data.
+
+
+Check authorization using the `replace` policy.
+
+
+### Update Method
+
+
+The `update` method fetches the ticket similarly by ID and author ID.
+
+
+Mapped attributes correspond to the partial data sent in PATCH requests.
+
+
+Check authorization with the `update` policy.
+
+
+### Destroy Method
+
+
+Fetch the ticket by ID and author ID.
+
+
+No mapped attributes or validation needed.
+
+
+Check authorization with the `delete` policy.
+
+
+### Testing
+
+
+Test creating a ticket for another user; expect validation errors.
+
+
+Fix validation by adjusting the author ID attribute in the request to depend on the route.
+
+
+Test creating, updating, and deleting tickets with proper authorization checks.
+
+
+---
+
+
+With these changes, the TicketController and Author Tickets Controller are implemented correctly, allowing us to move on to user management.
+
+
+
+
+Managing Users
+For this episode, I initially planned to implement the Authors Controller to manage users, but that's not quite what we need. Our authors are users, but specifically those who have created tickets. We actually need a Users Controller to manage all users.
+
+
+### Filtering Authors
+
+
+Currently, the Authors Controller returns all users, but not every user has created a ticket. To fix this, we'll modify the query to return only users who have created tickets. We'll select all columns from the Users table and join the Tickets table on `Users.id` equals `Tickets.user_id`. Since this join returns one record per ticket, if a user has multiple tickets, they will appear multiple times. To avoid duplicates, we'll call `distinct()` and then paginate the results. Filters will be applied before calling `distinct()`.
+
+
+This way, the Authors Controller returns only users who have authored tickets.
+
+
+### Creating the Users Controller and Policy
+
+
+Next, we create a `UserController` by copying the Authors Controller and renaming it accordingly. The `UserController` will use a new `UserPolicy` for authorization, which we create by copying the `TicketPolicy` and adjusting it.
+
+
+The `UserPolicy` is simple: only users with the appropriate token abilities (e.g., `DeleteUser`) can manage other users. Each method in the policy corresponds to an ability like `ReplaceUser`, `CreateUser`, or `UpdateUser`.
+
+
+### Request Classes
+
+
+We also create request classes for users by copying the ticket request classes and adjusting them:
+
+
+- `BaseUserRequest` maps attributes like `name`, `email`, `isManager`, and `password`. Since passwords come from the client in plain text, we hash them before storing.
+- `ReplaceUserRequest` requires all attributes.
+- `StoreUserRequest` uses the same rules as `ReplaceUserRequest`.
+- `UpdateUserRequest` makes all fields optional (`sometimes`).
+
+
+### UserController Methods
+
+
+The `UserController` methods are adapted from the TicketController:
+
+
+- `index` applies filters and paginates users.
+- `store` creates a new user with mapped attributes and returns a user resource.
+- `show` returns a single user resource.
+- `update` finds a user by ID, authorizes the update, applies changes, and returns the updated resource.
+- `replace` replaces a user entirely.
+- `destroy` deletes a user by ID.
+
+
+### Routes
+
+
+We set up API routes for users by copying the tickets routes and replacing references to tickets with users and the controller with `UserController`.
+
+
+For the authors route, since we don't want to allow storing, updating, or deleting authors, we exclude those routes.
+
+
+### Testing with Postman
+
+
+Using Postman, we test the API:
+
+
+- Fetch all users.
+- Fetch a user by ID.
+- Create a user with name, email, password, and `isManager`.
+- Update a user’s name and manager status.
+- Delete a user.
+
+
+We noticed that `isManager` was returning as 0 or 1, so we updated the User model to cast `isManager` as a boolean and added it to the fillable attributes.
+
+
+### User Registration Considerations
+
+
+You might wonder about user registration. Depending on the application, users may or may not be allowed to register themselves. In many client-specific applications, managers add users manually to maintain control.
+
+
+### Next Steps
+
+
+Most of the API functionality is now complete. In the next episode, we'll discuss documentation, permissions, and other important topics.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+The Principle of Least Privilege
+When reviewing the `StoreTicketRequest`, it became clear that the initial approach to permissions was not ideal. The request was used by the ticket controller to assign the correct validation rules based on the user's abilities, such as whether they could create tickets for themselves or for any user.
+
+
+The original logic forced a workaround in the abilities class to avoid assigning an asterisk (`*`) ability incorrectly, which limited users' permissions unintentionally. This was not the right design.
+
+
+## Principle of Least Privilege
+
+
+The better approach is to follow the **principle of least privilege**, a security concept that assigns the most restrictive permissions by default and grants additional authority only as needed.
+
+
+For ticket creation:
+
+
+- Every user, regardless of role, should have the ability to create, update, and delete *their own* tickets.
+- Managers get additional abilities to manage tickets for any user.
+- Admins have full permissions, represented by the asterisk (`*`).
+
+
+## Implementing Least Privilege in Validation Rules
+
+
+Set the default validation rule for the `author_id` attribute to match the signed-in user's ID, enforcing that users can only create tickets for themselves.
+
+
+If the user has permission to create tickets for any user (e.g., managers or admins), relax the rule accordingly.
+
+
+Example:
+
+
+```php
+$authorRule = 'required|in:' . auth()->id();
+
+
+if (auth()->user()->can('create-tickets-for-anyone')) {
+    $authorRule = 'required|exists:users,id';
+}
+```
+
+
+Use this `$authorRule` in your validation rules to enforce the correct restrictions.
+
+
+Similarly, for updating tickets, prohibit changes to `author_id` by default, but allow it if the user has the necessary authority.
+
+
+## Simplifying Authorization Checks in Controllers
+
+
+Refactor the ticket controller to use an `isAble` method that attempts to authorize the user for a given ability and model, returning a boolean:
+
+
+```php
+protected function isAble(string $ability, $model): bool
+{
+    try {
+        $this->authorize($ability, $model);
+        return true;
+    } catch (AuthorizationException $e) {
+        return false;
+    }
+}
+```
+
+
+Then, in controller actions, use simple `if` statements:
+
+
+```php
+if ($this->isAble('update', $ticket)) {
+    // Update ticket and return resource
+} else {
+    return response()->json(['message' => 'Unauthorized'], 403);
+}
+```
+
+
+This approach cleans up the controller code and removes the need for catching exceptions in multiple places.
+
+
+## Summary
+
+
+- Avoid assigning overly broad abilities (like `*`) that unintentionally restrict permissions.
+- Follow the principle of least privilege by assigning minimal permissions and granting more as needed.
+- Use variables to manage validation rules dynamically based on user permissions.
+- Simplify authorization logic in controllers with an `isAble` helper method.
+- Next, focus on comprehensive error handling to improve user feedback and application robustness.
+
+
+
+
+Handling Errors
+Handling errors is one of the most important things we can do within our application. While we handle some errors, we often don't do a thorough job. For example, inside our TicketController's `show` method, we attempt to find a ticket and catch the `ModelNotFoundException` if it fails. That's good, but many other things can go wrong with a simple database query, and we'd need to catch other exceptions as well. Doing this for every method quickly becomes unwieldy and not very useful.
+
+
+There's also an inconsistency issue with error responses. For example, when making a POST request to create a new ticket with validation errors, the response includes a message and detailed validation errors. However, for a GET request that fails to find a ticket, the response structure is different, containing just a message and status. We need to be consistent with error responses and handle any error that occurs.
+
+
+Thankfully, this is straightforward to fix by customizing the global exception handler. We can override the `render` method, which executes for every exception and renders the response. Our goal is to render exceptions as a consistent JSON structure.
+
+
+The `render` method receives two arguments: the request and the throwable exception. We can return a JSON error response using a trait for API responses, but we need to supply consistent information.
+
+
+### Designing a Consistent Error Response Structure
+
+
+We will modify our error method to accept:
+
+
+- `errors` — an array of error objects
+- `status` — an HTTP status code, initialized as `null`
+
+
+If `errors` is a string, we keep the existing behavior for backward compatibility. Otherwise, we return a JSON response with the errors array.
+
+
+The error data structure will look like this:
+
+
+```json
+{
+  "errors": [
+    {
+      "status": 422,
+      "message": "Validation failed",
+      "source": "field_name",
+      "type": "ValidationException"
+    },
+    ...
+  ]
+}
+```
+
+
+- For validation exceptions, there could be multiple error objects (one per invalid field).
+- For `ModelNotFoundException`, there will be a single error with status 404.
+- The `type` field is optional when the status code sufficiently describes the error.
+
+
+For generic exceptions, we include the exception type (using `get_class()`), status (defaulting to 0 if unknown), message, and optionally source information such as file and line number. However, **do not expose source details in production** as it is a security risk. Logging should be used to capture such details instead.
+
+
+### Implementing Custom Exception Rendering
+
+
+We want to leverage Laravel's features like route model binding to avoid manually catching `ModelNotFoundException`. For example, in the TicketController, we can type-hint the `Ticket` model in method parameters, and Laravel will automatically return a 404 if not found.
+
+
+To avoid a long `render` method with many conditionals, we create a protected `$handlers` array mapping exception class names to handler methods:
+
+
+```php
+protected $handlers = [
+    ValidationException::class => 'handleValidation',
+    ModelNotFoundException::class => 'handleModelNotFound',
+    AuthenticationException::class => 'handleAuthentication',
+];
+```
+
+
+In the `render` method, we check if the exception class exists in `$handlers`. If so, we call the corresponding handler method, passing the exception.
+
+
+### Example Handler Methods
+
+
+**Validation Exception Handler:**
+
+
+Iterate over the validation errors, building an array of error objects with status 422, message, and source attribute.
+
+
+```php
+private function handleValidation(ValidationException $exception)
+{
+    $errors = [];
+    foreach ($exception->errors() as $field => $messages) {
+        foreach ($messages as $message) {
+            $errors[] = [
+                'status' => 422,
+                'message' => $message,
+                'source' => $field,
+            ];
+        }
+    }
+    return $this->error($errors, 422);
+}
+```
+
+
+**Model Not Found Handler:**
+
+
+Return a 404 status with a message indicating the resource cannot be found. Optionally, include the model name as the source.
+
+
+```php
+private function handleModelNotFound(ModelNotFoundException $exception)
+{
+    return $this->error([
+        [
+            'status' => 404,
+            'message' => 'Resource not found',
+            'source' => class_basename($exception->getModel()),
+        ]
+    ], 404);
+}
+```
+
+
+**Authentication Exception Handler:**
+
+
+Return a 401 status with an unauthenticated message.
+
+
+```php
+private function handleAuthentication(AuthenticationException $exception)
+{
+    return $this->error([
+        [
+            'status' => 401,
+            'message' => 'Unauthenticated',
+            'source' => '',
+        ]
+    ], 401);
+}
+```
+
+
+### Updating Controllers to Use Model Binding
+
+
+With this setup, controllers no longer need to manually find or catch exceptions for models. For example, in the TicketController's update method, we can type-hint the `Ticket` model:
+
+
+```php
+public function update(Request $request, Ticket $ticket)
+{
+    // No need to find or catch ModelNotFoundException
+    // Authorization and validation logic here
+}
+```
+
+
+Similarly, for delete and other methods.
+
+
+### Summary
+
+
+- We now handle every exception in a consistent JSON format.
+- Custom rendering is provided for specific exceptions like validation, model not found, and authentication.
+- Controllers are simplified by using Laravel's model binding and centralized exception handling.
+- Sensitive exception details are not exposed to clients; logging should be used for debugging.
+- This approach improves maintainability and security of error handling in the application.
+
+
+
+
+Documenting Your API with Scribe
+Writing documentation is often the most tedious part of any project, but it's essential—especially for APIs—to help users understand how to interact with them. Instead of writing documentation manually, we can use a package called **Scribe** that generates API documentation directly from our Laravel codebase. While Scribe automates much of the process, some manual adjustments are still necessary.
+
+
+---
+
+
+## Installing and Configuring Scribe
+
+
+Install Scribe as a development dependency:
+
+
+```bash
+composer require --dev knuckleswtf/scribe
+```
+
+
+Publish the configuration file:
+
+
+```bash
+php artisan vendor:publish --tag=scribe-config
+```
+
+
+This creates a `scribe.php` config file in your `config` directory.
+
+
+---
+
+
+## Key Configuration Options
+
+
+- **Title:** Sets the HTML title of the generated docs. For example, `"Tickets Please API Documentation"`.
+- **Routes:** Scribe scans your API routes to generate docs. By default, it looks for routes starting with `api`, which fits most Laravel apps.
+- **Output format:** Choose between generating static files or Blade views. Static files are convenient for public docs without authentication.
+- **Try it out:** Enables a feature allowing users to test endpoints directly from the docs if they have an API token.
+- **Base URL:** The URL used for API requests in the docs (e.g., `http://localhost:8000`).
+- **Authentication:** Specify if your API requires authentication (usually true) and how it is handled (e.g., bearer token in the `Authorization` header).
+
+
+You can hardcode an API key in the config for testing or use environment variables.
+
+
+---
+
+
+## Generating Documentation
+
+
+Run the following Artisan command to generate docs:
+
+
+```bash
+php artisan scribe:generate
+```
+
+
+If you encounter errors like "Attempt to read property id on null," it might be due to your validation rules referencing the authenticated user via the request. Since Scribe runs outside of a real request context, replace `$this->user()` or `$request->user()` calls with `auth()->user()` in your form request classes to fix this.
+
+
+---
+
+
+## Organizing and Improving Documentation
+
+
+By default, Scribe generates generic endpoint descriptions like "Display a listing of the resource," which aren't very helpful. You can improve this by adding doc blocks to your controller methods.
+
+
+For example, in your `AuthController` login method, add:
+
+
+```php
+/**
+ * @group Authentication
+ * @unauthenticated
+ * @bodyParam email string required The user's email address. Example: user@example.com
+ * @bodyParam password string required The user's password. Min length: 8.
+ * @response 200 {
+ *   "data": {
+ *     "token": "your-auth-key",
+ *     "message": "Logged in successfully",
+ *     "status": "success"
+ *   }
+ * }
+ */
+public function login(LoginRequest $request)
+{
+    // ...
+}
+```
+
+
+- Use `@group` to categorize endpoints.
+- Use `@unauthenticated` to indicate endpoints that don't require authentication.
+- Use `@bodyParam` to document request parameters with types, descriptions, and examples.
+- Use `@response` to provide example responses.
+
+
+Repeat similarly for logout and other endpoints.
+
+
+---
+
+
+## Documenting Query Parameters and Complex Requests
+
+
+For endpoints with query parameters (e.g., sorting, filtering), use `@queryParam` annotations:
+
+
+```php
+/**
+ * @queryParam sort string Fields to sort by, comma-separated. Use '-' prefix for descending. Example: title,-created_at
+ * @queryParam filter[status] string Filter by status. Possible values: A, C, H, X. No example.
+ * @queryParam filter[title] string Filter by title with wildcards. Example: *fix*
+ */
+```
+
+
+For complex JSON request bodies, use `@bodyParam` with nested attributes:
+
+
+```php
+/**
+ * @bodyParam data object required The resource data.
+ * @bodyParam data.attributes object required The resource attributes.
+ * @bodyParam data.attributes.title string required The ticket title.
+ * @bodyParam data.attributes.description string required The ticket description.
+ * @bodyParam data.attributes.status string required The ticket status.
+ * @bodyParam data.relationships.author.data.id integer required The author ID.
+ */
+```
+
+
+If your validation rules are dynamic (e.g., depending on route or controller), you may need to dynamically generate documentation as well, using the `bodyParameters` method in your form request or controller.
+
+
+---
+
+
+## Tips and Best Practices
+
+
+- Use a manager or admin user’s API token when generating docs to avoid hardcoded user-specific data.
+- Keep your doc blocks clear and concise.
+- Use `no-example` to suppress auto-generated examples when not needed.
+- Regularly regenerate docs as your API evolves.
+- Organize endpoints into logical groups for easier navigation.
+
+
+---
+
+
+With these practices, your API documentation will be clear, accurate, and helpful for developers consuming your API. The source code repository will include full documentation examples for reference.

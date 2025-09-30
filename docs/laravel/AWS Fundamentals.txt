@@ -1,0 +1,781 @@
+﻿Introduction to AWS
+Amazon is the largest e-commerce provider globally, known for its reliability and solid technology. Between 2000 and 2005, Amazon developed a platform to help engineers focus more on software development rather than managing infrastructure. In 2006, this platform was made public as Amazon Web Services (AWS), introducing services like Simple Storage Service (S3) and Elastic Compute Cloud (EC2).
+
+
+To access AWS, visit aws.com and click the prominent orange "Sign into the Console" button. If you don't have an account, you can create one from the same page. When logging in, you can choose to sign in as a root user or an IAM user; IAM users will be covered later in the series.
+
+
+Once logged in, the AWS dashboard shows the current region in the top-right corner. AWS offers multiple geographical regions worldwide, allowing you to host infrastructure close to your users to reduce latency. You can switch regions via the dropdown menu and enable additional regions through the "Manage Regions" link.
+
+
+The services menu categorizes AWS offerings, such as:
+
+
+- **Compute**: Includes EC2 for server instances and Lambda for serverless compute.
+- **Database**: Features DynamoDB (a NoSQL service supported by Laravel) and RDS for relational databases like MySQL and PostgreSQL.
+
+
+You can search for services by name, for example, IAM (Identity and Access Management), which controls access and permissions within your AWS account. IAM allows you to manage users, groups, roles, and policies.
+
+
+Exploring EC2, the "Running Instances" section lists your active servers in the selected region. You can launch new instances by configuring options like instance name and operating system (Amazon Linux, macOS, Ubuntu, Windows, etc.).
+
+
+This lesson serves as an introduction to AWS and its console. If you don't have an AWS account, create one to follow along. The next lesson will dive deeper into EC2 by creating an Ubuntu server instance.
+
+
+
+
+Creating EC2 Instances
+EC2 stands for Elastic Compute Cloud. It refers to a cloud-based computer or server instance on AWS. When creating an EC2 instance, you can select processor types, storage, memory, and operating systems.
+
+
+To create an instance, log into the AWS console (in this example, the North Virginia region), navigate to the EC2 dashboard, and click "Launch Instances." The launch wizard guides you through the setup.
+
+
+### Instance Setup Steps
+
+
+- **Name:** Enter a name for the instance, e.g., "Laracast."
+- **Application and OS Images:** Choose the operating system. Ubuntu 22.04 LTS is a common choice for Laravel applications.
+- **CPU Architecture:** Choose between Intel (x86) or ARM chips. ARM is cheaper but not eligible for AWS free tier. Intel is selected here.
+- **AMI ID:** AWS selects the appropriate Amazon Machine Image based on your choices.
+- **Instance Type:** Select the size, e.g., T2 micro (1 vCPU, 1GB RAM), which is free tier eligible.
+- **Key Pair:** Create or select a key pair for SSH access. The key is downloaded as a `.pem` file and should be stored securely.
+- **Networking:** Configure network and firewall settings (defaults are fine for now).
+- **Storage:** Configure storage volume (default is 8GB GP2 volume for free tier).
+
+
+After launching, the instance will initialize and appear in the instances list with a running state.
+
+
+### Connecting to the Instance
+
+
+To SSH into the instance:
+
+
+1. Copy the instance's public IP from the AWS console.
+2. Open your terminal in the directory containing the `.pem` key file.
+3. Run:
+
+
+```bash
+ssh -i laracastec2.pem ubuntu@<public-ip>
+```
+
+
+If you get a permissions error, fix it with:
+
+
+```bash
+sudo chmod 600 laracastec2.pem
+```
+
+
+Then retry the SSH command. Once connected, you can install software like PHP, MySQL, Redis, Nginx, etc.
+
+
+### Networking Notes
+
+
+The instance runs inside a private network configured in your AWS account, isolating resources from the internet and controlling access.
+
+
+### Reminder
+
+
+If you created an instance following this tutorial and don’t plan to use it, remember to terminate it to avoid unexpected charges.
+
+
+---
+
+
+This concludes the lesson on launching and connecting to an EC2 instance. The next video will cover networking configurations.
+
+
+
+
+Networking and VPCs
+When creating an instance on AWS, it's crucial to understand how the instance will be accessed from the internet. Controlling network traffic coming into or out of your instances is a key security aspect. AWS offers a service called Virtual Private Cloud (VPC) to help with this. Using VPC, you can isolate your instances inside a virtual cloud and control how traffic is routed.
+
+
+## Understanding VPC Components
+
+
+Inside each AWS region, you can create multiple VPCs to isolate your resources. Each region consists of multiple availability zones, which are isolated locations within the region. This isolation ensures that if one availability zone fails due to a catastrophic event, others remain operational.
+
+
+To create a resource inside a specific availability zone, you first create a subnet (subnetwork) in that zone. A subnet is part of a VPC and is defined by a range of IP addresses associated with resources created in that subnet. You can create multiple subnets inside a VPC, each placed in a specific availability zone.
+
+
+To control traffic in each subnet, you associate a route table with it. A route table configures how traffic is routed for resources inside the subnet. By default, route tables include a rule allowing communication between resources within the same VPC.
+
+
+To allow traffic to the internet, you create an internet gateway and add a route in your route table that directs traffic to all public IP addresses through this gateway. Subnets associated with such a route table are called **public subnets**, meaning resources inside can access and be accessed from the public internet.
+
+
+Subnets without a route to an internet gateway are called **private subnets**. Resources inside private subnets cannot access the public internet and are not reachable from it. Typically, web application instances are placed in public subnets, while databases and caches reside in private subnets to protect them from public access.
+
+
+## Creating a VPC in AWS Console
+
+
+To create a VPC:
+
+
+1. Go to the AWS Console and select **VPC** from the services list.
+2. Click **Your VPCs** and then **Create VPC**.
+3. Choose **VPC and more** to create all necessary network resources at once.
+4. Name your VPC (e.g., `laracasts`).
+5. Define the IP range using a CIDR block (Classless Inter-Domain Routing). The default AWS CIDR block provides around 65,000 IP addresses.
+6. Choose whether to assign IPv6 addresses (optional; usually no).
+7. Set tenancy to default, meaning instances run on shared hardware.
+8. AWS will assign availability zones automatically, or you can customize them.
+9. Create two public subnets and two private subnets, one in each availability zone.
+10. Decide whether to create a NAT gateway (allows private subnet instances to access the internet). NAT gateways can be costly, so skip if not needed.
+11. Optionally create VPC endpoints to allow private subnet instances to access AWS services without internet access.
+12. Enable DNS hostnames and DNS resolution for convenience.
+13. Review the VPC preview showing subnets and route tables.
+14. Click **Create VPC**.
+
+
+AWS will create the VPC and associated resources.
+
+
+## Verifying the VPC Setup
+
+
+After creation:
+
+
+- View your VPC details.
+- Check the subnets created (public and private).
+- Inspect route tables for each subnet:
+  - Public subnets have routes to the internet gateway.
+  - Private subnets only have routes within the VPC.
+
+
+## Summary
+
+
+- VPCs isolate your AWS resources and control network traffic.
+- Availability zones provide fault tolerance within regions.
+- Subnets segment your VPC into logical networks, either public or private.
+- Route tables define how traffic flows in and out of subnets.
+- Internet gateways enable public internet access for public subnets.
+- NAT gateways allow private subnet instances to access the internet securely.
+- DNS options improve usability by allowing hostnames instead of IP addresses.
+
+
+In the next video, we will create instances inside this VPC and explore communication between them.
+
+
+
+
+VPCs in Action
+In the previous lesson, we created a VPC with four subnets: two public and two private. Public subnets have internet access through an internet gateway, while private subnets do not. In this lesson, we'll test this setup by creating two EC2 instances—one in a public subnet and one in a private subnet—and observe their connectivity.
+
+
+## Creating EC2 Instances
+
+
+Open the AWS console and navigate to the EC2 dashboard. Click "Launch Instances" and configure the first instance:
+
+
+- Name it `public1`.
+- Choose Ubuntu as the operating system.
+- Select the key pair created previously (`Laracasts EC2`).
+- Under networking, select the VPC created earlier (`Laracasts VPC`).
+- Choose a **public subnet**.
+- Enable **auto-assign public IP** to ensure the instance receives a public IP.
+- Let AWS create a new security group allowing SSH (port 22) from anywhere.
+- Launch the instance.
+
+
+Repeat the process for the second instance:
+
+
+- Name it `private1`.
+- Choose Ubuntu and the same key pair.
+- Select the same VPC.
+- Choose a **private subnet**.
+- Keep **auto-assign public IP** disabled.
+- Create a security group allowing SSH from anywhere.
+- Launch the instance.
+
+
+## Verifying Instances
+
+
+Once both instances are running:
+
+
+- The public instance has both a public and private IP address.
+- The private instance has only a private IP address.
+
+
+Public instances also get both public and private DNS hostnames.
+
+
+## Connecting to Instances
+
+
+To connect to the **public instance**:
+
+
+- Use SSH with the public IP or public DNS hostname.
+- Example:
+
+
+```bash
+ssh -i laracastec2.pem ubuntu@<public-ip>
+```
+
+
+To connect to the **private instance**:
+
+
+- You cannot connect directly from your local machine because it lacks a public IP.
+- Instead, SSH into the public instance first.
+- Upload the `.pem` key file to the public instance using `scp`:
+
+
+```bash
+scp -i laracastec2.pem laracastec2.pem ubuntu@<public-ip>:~/
+```
+
+
+- Then SSH from the public instance into the private instance using its private IP:
+
+
+```bash
+ssh -i laracastec2.pem ubuntu@<private-ip>
+```
+
+
+You can also connect using the private DNS hostname.
+
+
+## Testing Internet Access
+
+
+- From the **public instance**, running `curl https://laracasts.com` succeeds.
+- From the **private instance**, the same command fails because the private subnet has no internet gateway configured.
+
+
+## Summary
+
+
+- Private subnets enhance security by isolating resources from the internet.
+- Instances in private subnets cannot access the internet unless configured with a NAT gateway or similar.
+- This means you cannot install or update software on private instances without additional setup.
+- Public instances have internet access and can act as jump hosts to reach private instances.
+
+
+This setup is typical for hosting databases, caches, or backend services that don't require direct internet exposure.
+
+
+That's it for this lesson. See you in the next one!
+
+
+
+
+Authorization Through IAM
+As a web developer, you've likely worked on authentication and authorization systems to protect applications from unauthorized access and secure resources.
+
+
+AWS offers a service called IAM (Identity and Access Management) to help secure AWS accounts and resources. With IAM, you create policies that define allowed actions on specific AWS resources and attach these policies to users in your AWS account.
+
+
+Each policy contains statements specifying which actions are permitted on which resources under certain conditions.
+
+
+## Creating a Policy in AWS IAM
+
+
+1. Go to the AWS dashboard, select IAM, then Policies.
+2. Click "Create policy."
+3. Choose between the visual editor or JSON editor. The visual editor is user-friendly for beginners.
+4. Select a service, e.g., EC2.
+5. Choose actions to allow, such as `DescribeInstances` (list instances) and `TerminateInstances` (terminate instances).
+6. Specify resources for these actions. AWS recommends restricting permissions to specific resources for security.
+7. Optionally, add conditions like requiring multi-factor authentication or limiting by IP address.
+8. Review the generated JSON policy document, which includes allowed actions and resource ARNs (Amazon Resource Names).
+9. Name and create the policy.
+
+
+## Creating a User and Attaching Policies
+
+
+1. In IAM, go to Users and click "Add users."
+2. Provide a username and enable console access if needed.
+3. Choose how to assign permissions: add to a group, copy from another user, or attach policies directly.
+4. Attach the policy you created.
+5. Complete user creation and note the sign-in URL, username, and password.
+
+
+## Logging in as the New User
+
+
+Use the AWS console sign-in page, enter the account ID or sign-in URL, then provide the username and password.
+
+
+## Using the User with Limited Permissions
+
+
+- The user can view EC2 instances but only perform actions allowed by their policies.
+- AWS may not always clearly indicate permission restrictions in the UI.
+- Actions like terminating instances will succeed if permitted; others like launching instances may be blocked.
+
+
+## Additional IAM Features
+
+
+- User groups allow managing permissions for multiple users collectively.
+- Programmatic access users (e.g., API clients like Laravel Forge) can be created with access keys without console access.
+- IAM roles can be created and assigned to AWS or third-party services to grant temporary permissions.
+
+
+---
+
+
+This overview covers creating IAM policies, users, and managing permissions to secure AWS resources effectively.
+
+
+
+
+Infrastructure as Code
+When working with AWS, many developers prefer using code over graphical interfaces to manage infrastructure. Infrastructure as Code (IaC) allows you to define your infrastructure using JSON or YAML templates, which you can upload to AWS to create and manage resources consistently across regions or accounts. AWS CloudFormation is the service that enables this.
+
+
+---
+
+
+## CloudFormation Template Basics
+
+
+A CloudFormation template is a JSON or YAML file that defines resources to create in your AWS account.
+
+
+- The `Resources` object contains all the resources you want to create.
+- Each resource has a `Type` specifying the AWS resource type (e.g., `AWS::EC2::VPC`).
+- The `Properties` object defines configuration details for the resource.
+
+
+For example, to create a VPC:
+
+
+```json
+"Resources": {
+  "VPC": {
+    "Type": "AWS::EC2::VPC",
+    "Properties": {
+      "CidrBlock": "10.0.0.0/16",
+      "EnableDnsSupport": true,
+      "EnableDnsHostnames": true
+    }
+  }
+}
+```
+
+
+---
+
+
+## Referencing Resources
+
+
+When resources depend on each other, use the `Ref` function to reference other resources within the template. For example, to attach an Internet Gateway to a VPC:
+
+
+```json
+"InternetGatewayAttachment": {
+  "Type": "AWS::EC2::VPCGatewayAttachment",
+  "Properties": {
+    "InternetGatewayId": { "Ref": "InternetGateway" },
+    "VpcId": { "Ref": "VPC" }
+  }
+}
+```
+
+
+CloudFormation waits for the referenced resource to be created before proceeding.
+
+
+---
+
+
+## Creating Subnets, Route Tables, and Security Groups
+
+
+You can define public subnets, route tables, and security groups similarly, specifying properties like availability zones, CIDR blocks, and ingress rules.
+
+
+Use the `DependsOn` attribute to ensure resources are created in the correct order, such as creating a route only after the Internet Gateway is attached.
+
+
+---
+
+
+## Deploying and Managing Stacks
+
+
+A **stack** is a collection of AWS resources defined by a CloudFormation template.
+
+
+- Use the AWS Console to create a stack by uploading your template.
+- AWS provisions all resources defined in the template.
+- Updating the stack with a new template updates the resources accordingly.
+
+
+For example, to open port 80 on a security group, update the template with a new ingress rule and update the stack.
+
+
+---
+
+
+## Benefits of CloudFormation
+
+
+- Automates infrastructure provisioning.
+- Ensures consistent environments.
+- Simplifies updates and rollback.
+- Supports multi-region and multi-account deployments.
+
+
+Many developers transition from manual AWS Console use to CloudFormation for these advantages.
+
+
+---
+
+
+This introduction covers the basics of CloudFormation templates and stack management. For deeper learning, consider dedicated courses or documentation.
+
+
+
+
+Cloud Storage on S3
+Amazon S3 is one of the oldest AWS services, offering scalable, fast, highly available, and low-cost cloud storage. It provides several storage classes, each with different characteristics and pricing. S3 also allows fine-grained control over what actions entities can perform on stored files, including the option to allow public access for some files.
+
+
+### Creating an S3 Bucket
+
+
+A bucket is a container for storing objects (files). To create one:
+
+
+- Go to the AWS Console and select S3.
+- Click **Create Bucket**.
+- Choose a unique bucket name (between 3 and 63 characters, globally unique).
+- Select the AWS region closest to your users.
+- Optionally, copy settings from an existing bucket.
+- Configure object ownership (ACLs disabled is recommended; ACLs are legacy).
+- Decide on public access settings:
+  - Disable blocking public access if you want to serve files publicly.
+  - Keep it enabled to prevent accidental exposure.
+- Optionally enable bucket versioning to keep old versions of objects (note: this increases storage costs).
+- Add tags for organization if desired.
+- Choose encryption options (S3-managed keys or AWS KMS-managed keys).
+- Create the bucket.
+
+
+### Uploading Objects
+
+
+- Open the bucket and click **Add files**.
+- Select files to upload.
+- Upload and view the object details.
+- The object URL is shown but may initially return "Access Denied" if public access is not explicitly allowed.
+
+
+### Bucket Policies and Public Access
+
+
+Bucket policies control permissions on buckets and objects, similar to IAM policies but scoped to S3 resources.
+
+
+To make all objects publicly accessible:
+
+
+- Go to the bucket's **Permissions** tab.
+- Edit the **Bucket Policy**.
+- Add a policy like this:
+
+
+```json
+{
+  "Version": "2012-10-17",
+  "Id": "AllowPublicRead",
+  "Statement": [
+    {
+      "Sid": "AllowPublicRead",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::your-bucket-name/*"
+    }
+  ]
+}
+```
+
+
+- Save the policy.
+- AWS will warn you about public access.
+- After saving, objects will be accessible publicly via their URLs.
+
+
+### S3 Storage Classes and Costs
+
+
+Two main storage classes:
+
+
+- **Standard** (default): Charged per GB stored monthly. For example, $0.023/GB for the first 50 TB in US East 1. Data is replicated across availability zones.
+- **Archive (Glacier)**: Lower storage cost but charges for data retrieval.
+
+
+Other classes include:
+
+
+- Intelligent Tiering: Automatically moves objects between tiers based on access patterns.
+- Standard-IA (Infrequent Access): For data accessed less frequently.
+- One Zone-IA: Like Standard-IA but stored in a single availability zone.
+- Various Glacier options for long-term archival.
+
+
+You can change an object's storage class via the S3 console under **Object Actions > Edit Storage Class**.
+
+
+### Pricing Details
+
+
+- Storage costs vary by class and amount stored.
+- Retrieval costs apply especially for archival classes.
+- AWS provides detailed pricing documentation for storage and data retrieval.
+
+
+### Recommendations
+
+
+- For small buckets, the standard storage class is usually sufficient.
+- For cost optimization at scale, choose storage classes based on access patterns.
+- Use bucket policies carefully to control public access and security.
+
+
+This overview helps you understand how to create, configure, and manage S3 buckets and objects effectively while balancing cost and security.
+
+
+
+
+
+
+Managed Databases
+When you create an EC2 instance, you have full control over hosting your application files, assets, databases, cache engines, and more. However, you are responsible for software updates, backups, scaling, and monitoring. While manageable for small applications, this becomes challenging as your application grows.
+
+
+## AWS RDS: Managed Relational Database Service
+
+
+AWS offers RDS (Relational Database Service) to handle database management without the operational overhead. RDS manages the software and infrastructure needed to run your database.
+
+
+Key features include:
+
+
+- **Read Replicas**: Create replicas of your main database to distribute read traffic, keeping the main instance dedicated to writes.
+- **Automatic Backups**: Configure backups that AWS stores and manages for recovery.
+- **Engine Options**: Choose from Amazon Aurora (compatible with MySQL and PostgreSQL), MySQL, MariaDB, PostgreSQL, Oracle, and SQL Server.
+- **Instance Types**: Select from serverless, memory-optimized, or burstable classes based on your performance needs.
+- **High Availability**: Deploy instances across multiple availability zones with automatic failover.
+- **Connectivity**: Configure network settings, including VPC, subnets, and public access.
+- **Security Groups**: Control inbound traffic to your database instances.
+- **Maintenance**: Enable automatic minor version upgrades and schedule maintenance windows.
+- **Deletion Protection**: Prevent accidental deletion of your database clusters.
+
+
+## Creating an RDS Database
+
+
+In the AWS Console:
+
+
+1. Navigate to the RDS service and select "DB Instances."
+2. Choose the standard creation wizard.
+3. Select your database engine (e.g., Amazon Aurora MySQL-compatible).
+4. Pick the engine version (latest supporting MySQL 8).
+5. Choose a template (production or dev).
+6. Set your database name and master user credentials.
+7. Configure instance type and capacity.
+8. Enable read replicas across availability zones.
+9. Configure network and security settings, including VPC, subnet group, and public access.
+10. Optionally configure proxies, authentication, monitoring, backups, and maintenance.
+11. Create the database and wait for the cluster and instances to be ready.
+
+
+## Connecting to Your Database
+
+
+Once the cluster is ready:
+
+
+- View connection details and securely store your password.
+- Note the endpoints for writer and reader instances.
+- Use the writer endpoint for write operations and the reader endpoint for read operations.
+- AWS manages routing, failover, and load balancing between instances.
+
+
+You can connect to your database using tools like SQL Pro or any preferred client by providing the endpoint, username, and password.
+
+
+## Benefits of Using RDS
+
+
+Using a managed service like RDS reduces operational overhead, simplifies configuration, and leverages AWS expertise to ensure reliability and performance. It abstracts away many complexities compared to hosting databases on EC2 instances.
+
+
+---
+
+
+This lesson covered setting up and connecting to an AWS RDS database for your Laravel application. In the next lesson, we'll explore further AWS services and integrations.
+
+
+
+
+Budgeting and Cost Savings
+AWS simplifies infrastructure management by abstracting thousands of hardware and software configurations needed to build fault-tolerant and reliable web platforms. However, understanding and managing AWS costs is essential.
+
+
+### AWS Cost Overview
+
+
+In the AWS Billing Dashboard, you can view:
+
+
+- Forecasted monthly costs (e.g., around $25).
+- Current month-to-date spending.
+- Comparison with previous months.
+- Number of active AWS services, accounts, and regions.
+- Top spending services, such as EC2, which may show usage trends.
+
+
+For example, EC2 spending might increase over time, with detailed costs broken down by instance type and region.
+
+
+### Example AWS Costs Breakdown
+
+
+- **API Gateway:** Charges for HTTP or WebSocket API usage, often minimal.
+- **ECR:** Costs for hosting Docker container images.
+- **EC2 Instances:** Charges based on instance type, hours run, and region.
+- **EBS Storage:** Storage costs per gigabyte used.
+- **Elastic IP Addresses:** Penalties for reserved but unused IPs.
+- **KMS, Lambda, RDS, Route 53, CloudFront, S3:** Various charges based on usage.
+
+
+### Cost Optimization Strategies
+
+
+Most AWS services charge on a per-hour basis by default, which can be expensive. To reduce costs, consider:
+
+
+- **Reserved Instances:** Commit to a one- or three-year contract for specific instance types and configurations, receiving significant discounts compared to on-demand pricing.
+- **Spot Instances:** Use spare capacity at a discount, but these instances can be reclaimed by AWS at any time, requiring fault-tolerant application design.
+
+
+### Reserved vs. Spot Instances
+
+
+- Reserved instances offer predictable pricing with contracts and discounts up to 72%.
+- Spot instances offer the deepest discounts but require your system to handle interruptions gracefully.
+
+
+### Using the AWS Pricing Calculator
+
+
+The AWS Pricing Calculator helps estimate costs:
+
+
+1. Select your region (e.g., US East 1).
+2. Choose the service (e.g., EC2).
+3. Configure instance details like family, CPU, memory, and network performance.
+4. Review payment options: on-demand, reserved (one-year or three-year), and spot instances.
+5. Compare pricing and discounts for different options.
+
+
+### Payment Options for Reserved Instances
+
+
+- **All Upfront:** Highest discount, full payment at start.
+- **Partial Upfront:** Partial payment upfront, remainder monthly.
+- **No Upfront:** Monthly payments, still discounted versus on-demand.
+
+
+### Important Considerations
+
+
+- Properly size your infrastructure to avoid overcommitting or underutilizing reserved instances.
+- Changing instance types may forfeit discounts.
+- Unused reserved instances result in wasted costs.
+
+
+### Summary
+
+
+AWS offers powerful cost optimization options, but careful planning and understanding of your application's needs are crucial to maximize savings. Use reserved and spot instances wisely to balance cost and reliability.
+
+
+This concludes the lesson on AWS cost optimization.
+
+
+
+
+The Good Parts of AWS
+This course covered the fundamentals of Amazon Web Services (AWS), exploring many solutions including networking, compute, storage, security, databases, and infrastructure as code. You now have a solid foundation to start your journey into cloud computing with AWS. You know how to navigate the AWS console and use CloudFormation to automate infrastructure provisioning.
+
+
+AWS offers hundreds of services beyond what was covered here. In this final lesson, we'll highlight some key services that web application developers may find particularly useful.
+
+
+### Application Integration: Simple Queue Service (SQS)
+
+
+SQS allows you to create queues to which your Laravel applications can push jobs. You can choose between:
+
+
+- **Standard queues**: Messages can be consumed even if older messages fail processing.
+- **FIFO queues**: Messages are consumed in order, ensuring the oldest message is processed first.
+
+
+You configure the queue name, visibility timeout (how long a message is invisible after being picked), message retention period, delay before consumption, maximum message size, and receive message wait time (for long polling).
+
+
+### Compute: EC2 and Lambda
+
+
+Besides EC2, AWS Lambda lets you run compute workloads without provisioning servers. While PHP is not a native runtime, you can use custom runtimes on Amazon Linux to run PHP functions. You can also select the CPU architecture.
+
+
+### Containers: Elastic Container Service (ECS)
+
+
+ECS lets you define task definitions to run Docker container images. You create clusters that run and maintain these containers.
+
+
+### Databases and Caching
+
+
+- **DynamoDB**: A serverless NoSQL database usable as a cache driver in Laravel.
+- **ElastiCache**: Managed Redis or Memcache instances for caching in Laravel, similar to RDS for databases.
+
+
+### Monitoring: CloudWatch
+
+
+CloudWatch monitors your infrastructure with metrics and log streams. You can view graphs, set alarms for out-of-range metrics, and query logs for detailed insights. For example, you can monitor AWS Lambda function invocations, including start/end times and durations.
+
+
+---
+
+
+This course aimed to introduce AWS fundamentals so you can confidently explore further. Future courses will dive deeper into services commonly used by Laravel applications and cover topics like load balancing, fault tolerance, and scalability.

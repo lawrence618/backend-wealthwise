@@ -1,0 +1,1163 @@
+﻿Introduction
+The overall performance of engineering teams relies heavily on developer experience. How easy it is for you to navigate through your code directly impacts how your team is going to perform. It affects the time needed to extend your code with additional functionality and maintain it in the long run.
+
+
+Unfortunately, too often we encounter projects where understanding the codebase is harder than implementing the actual functionality. You know the scenario: spending days reading through code to implement a simple feature or fix a bug, only to introduce several other bugs elsewhere. And, of course, the dreaded moment when you need to explain to stakeholders why it takes so long to add a simple button.
+
+
+In this series, we'll discover techniques for organizing your code to make it easy to extend and maintain over time. To make it easy to follow, we'll look at a real-life example.
+
+
+This example is Part4Mediva, a platform where developers can find consulting opportunities with companies worldwide. Under the account settings, every user can set their payment details and select how they want to get paid month over month. Currently, there are two options: Payoneer and Wire Transfer, with Wire set as the default.
+
+
+What we want to explore is how to change and extend this functionality with multiple other payment options without complicating or heavily affecting the existing codebase. At the same time, we want to understand how the current code structure impacts how fast and easily we can add this functionality.
+
+
+## Starting with a Clean Slate
+
+
+First, we'll start with a clean slate scenario where we organize our code using best practices.
+
+
+I began by abstracting the payment details with an interface that outlines all the methods we need to implement later:
+
+
+```php
+interface PaymentDetailsInterface
+{
+    public function getAccountNumber(): string;
+    public function getRoutingNumber(): string;
+    public function getPaymentMethod(): string;
+    // Other necessary methods
+}
+```
+
+
+Then, I created two concrete classes, `PayoneerDetails` and `WireDetails`, each implementing the interface for their specific payment option.
+
+
+This approach offers a lot of flexibility because you can easily extend the functionality with as many payment options as you want. You just add another class for the new payment option, and most of the system works out of the box without modifying existing code.
+
+
+## A More Realistic Scenario
+
+
+As a contrasting example, consider a more typical inherited codebase where everything is placed in a single controller method.
+
+
+Here, adding an additional payment option might look like this:
+
+
+```php
+if ($paymentMethod === 'payoneer') {
+    // handle Payoneer payment details
+} elseif ($paymentMethod === 'wire') {
+    // handle Wire payment details
+} elseif ($paymentMethod === 'new_option') {
+    // handle new payment option
+}
+```
+
+
+While this is simple initially, over time it complicates the code. Everything becomes tightly coupled, making it very difficult to maintain and understand what the codebase does.
+
+
+## Optimizing for Stability and Flexibility
+
+
+What we want to do is organize the code so that:
+
+
+- Stable parts of the system remain unchanged frequently.
+- The rest of the code is optimized for flexibility and easy extension with new functionality.
+
+
+This balance allows us to maintain a stable core while adapting quickly to new requirements.
+
+
+---
+
+
+Let's dive in!
+
+
+
+
+Optimize for Readability and Easy Navigation
+When structuring code for easy maintenance and extension, SOLID design principles provide excellent guidance. One key principle is the Interface Segregation Principle (ISP), which advises that code shouldn't depend on things it doesn't use. This encourages creating small, specific interfaces that clearly describe their purpose, making the code easier to understand and maintain.
+
+
+### Creating a Payment Option Interface
+
+
+Start by defining a `PaymentOptionInterface` that outlines all methods required to manage payment options:
+
+
+- `getFields()`: Returns the field configuration for each payment option, enabling frontend display and abstraction.
+- `getValues(int $userId)`: Retrieves user-specific values.
+- `store(int $userId, array $data)`: Stores payment option details.
+- `makePrimary(int $userId)`: Sets the selected option as primary.
+
+
+Each method receives a user ID, assuming a one-to-one relationship where a user can have only one payment method of each kind.
+
+
+### Implementing Concrete Payment Options
+
+
+Create a `Services/PaymentOptions` directory to house specific payment option implementations.
+
+
+Implement the `PaymentOptionInterface` in classes like `Wire` and `Payoneer`. Use tools like Copilot to speed up development.
+
+
+For example, in the `Wire` class, implement all interface methods, starting with `getFields()` which returns an array of field definitions. Each field includes attributes like name, type, label, required, and style, which help render the form dynamically on the frontend.
+
+
+### Handling Field Data
+
+
+In the `store` method, iterate over the fields, check if corresponding data exists, and build an array of details to save.
+
+
+Use `updateOrCreate` on the payment model to either update existing records or create new ones based on the user ID.
+
+
+### Controller Logic
+
+
+In the controller's `store` method, use a form request to validate input.
+
+
+Check the payment type from the request; instantiate the corresponding payment option class (`Wire` or `Payoneer`).
+
+
+Call the `store` method on the instantiated class, passing the user ID and validated data.
+
+
+### Testing the Implementation
+
+
+On the frontend, dynamic fields are generated based on the selected payment option.
+
+
+Submitting the form with valid data saves the payment option successfully.
+
+
+### Summary
+
+
+- Use the Interface Segregation Principle to define clear, specific interfaces.
+- Implement concrete classes for each payment option adhering to the interface.
+- Dynamically generate form fields based on configuration.
+- Use Laravel's `updateOrCreate` for efficient persistence.
+- Delegate payment option logic to dedicated classes, keeping controllers clean and maintainable.
+
+
+
+
+Decouple Your Code
+Continuing from where we left off, there are several improvements we can make to better organize our code by following the **Single Responsibility Principle**. This principle helps us create smaller, more focused classes with clear responsibilities, making the code easier to extend and maintain as business needs evolve.
+
+
+We started with the **Interface Segregation Principle**, which gave us a good structure with small, specific interfaces—like the `Pioneer` and `Wire` classes—that are easy to understand. However, these classes currently have two reasons to change:
+
+
+1. Changes related to the database.
+2. Changes related to business logic.
+
+
+While handling simple database changes within these classes might be manageable, as complexity grows, it becomes harder to maintain. Therefore, it's better to separate concerns:
+
+
+- **Business logic** should reside in service classes.
+- **Database operations** should be handled by repository classes.
+
+
+## Moving Database Logic to Repositories
+
+
+Start by creating a `Repositories` directory inside the `app` folder. Inside this directory, create repositories for each payment method, such as `WireRepository` and `PioneerRepository`.
+
+
+For example, in `WireRepository`, define methods like:
+
+
+- `getFields()`
+- `getValues()`
+- `store()`
+- `delete()`
+- `makePrimary()`
+
+
+Transfer all database-related logic from the service classes to these repository classes. For instance, move the `store` method implementation from the service class to the repository.
+
+
+Similarly, copy the `getFields` method (which might currently return a static array) into the repository. In a real application, this would query the database.
+
+
+Repeat this process for the `PioneerRepository`.
+
+
+## Using Repositories in Service Classes
+
+
+After moving the database logic, update the service classes to reference the repositories. Inject the repositories via the constructor and delegate database-related calls to them.
+
+
+For example, in the `Wire` service class:
+
+
+```php
+protected $wireRepository;
+
+
+public function __construct(WireRepository $wireRepository)
+{
+    $this->wireRepository = $wireRepository;
+}
+
+
+public function getFields()
+{
+    return $this->wireRepository->getFields();
+}
+
+
+// Other methods similarly delegate to the repository
+```
+
+
+Do the same for the `Pioneer` service class.
+
+
+## Benefits
+
+
+- The service classes become leaner and focus solely on business logic.
+- The repositories encapsulate all database interactions.
+- This separation makes the codebase easier to scale and maintain.
+- Changes in database structure or queries affect only the repositories.
+- Changes in business logic affect only the service classes.
+
+
+This is a practical application of the Single Responsibility Principle, improving code readability and maintainability without altering existing functionality.
+
+
+
+
+Plan for Future Changes
+We now have our PaymentOption interface that outlines all the methods needed to manage our payment options. Our classes implement that interface; they're small and specific. This covers two out of five principles in SOLID: our interfaces are segregated, and our classes have a single responsibility. So far, so good.
+
+
+The purpose of having an interface and different classes implementing it is to use the classes interchangeably. For example, consider our `show` method. It takes an instance of the proper class and returns the fields from that particular class.
+
+
+If Pioneer's fields return a different format than those from Wire, we won't be able to substitute one for the other without breaking the program. This is the **Liskov Substitution Principle**, the L in SOLID.
+
+
+<blockquote>
+Based on this principle, we want to be able to replace a class with any other class that implements the same interface without breaking the program.
+</blockquote>
+
+
+This means all classes should implement methods properly and return results the program expects. We achieve this by being mindful of what the program expects and covering the responses with tests to ensure consistent behavior regardless of the instance used.
+
+
+Let's look at an example. Suppose we have implemented Wire payment as a single option, and now we are asked to extend functionality by enabling Pioneer as a second payment option. The first step is to dynamically show Pioneer's fields like we do for Wire.
+
+
+Assuming the `getFields` method in the Pioneer repository is not yet implemented, we want to implement it similarly to the Wire repository.
+
+
+Opening the Wire repository, we see the structure:
+
+
+```php
+[
+    'name' => 'email',
+    'label' => 'Email',
+    'required' => true,
+    'style' => 'excel12',
+]
+```
+
+
+We copy this and add it to the `getFields` method in the Pioneer repository. The name is `email` because that's the only field needed for Pioneer. The label is also `email`.
+
+
+The `required` attribute indicates whether the value is mandatory. However, the `style` attribute is less obvious. Assuming this is the first time encountering this code and implementing a new payment option with only one field, we might assume a default style is applied. So we submit the code without specifying `style` and try to make it work.
+
+
+The page fails because the `style` property is missing. Scrolling down, we notice this field requires the `style` property to display the input automatically. It doesn't get a default value, even though one might expect it.
+
+
+To fix this, we add the `style` attribute with the value `'excel12'`:
+
+
+```php
+[
+    'name' => 'email',
+    'label' => 'Email',
+    'required' => true,
+    'style' => 'excel12',
+]
+```
+
+
+After this change, the page works correctly.
+
+
+This is an oversimplified example but demonstrates the purpose of the Liskov Substitution Principle.
+
+
+### Real-World Violation Example: APIs
+
+
+A common violation of this principle occurs when using APIs. Often, we rely on the exact naming conventions and structures that API services provide.
+
+
+For example, if we use a bank API to validate wire details before saving them, and rely on the naming conventions and field structures of that API, replacing this with another bank or service will cause the program to fail because the fields and naming conventions differ.
+
+
+A good practice to avoid this is to always adapt the outputs when using external services so they conform to a consistent internal structure. This allows easy interchangeability in the future.
+
+
+The Liskov Substitution Principle, together with the other two SOLID principles already discussed, sets the ground for what comes next: extending the functionality of our product by adding new code instead of changing existing code.
+
+
+
+
+Invert Dependencies
+The fourth SOLID principle we'll explore is the Dependency Inversion Principle. It states that high-level code should not depend on low-level code; instead, both should depend on abstractions.
+
+
+A good metaphor for this is the wiring in your home and the use of electricity. The wires behind the walls are the low-level modules. You don't need to know how they work to use electricity—you just plug into a socket, which is your high-level module. Lights turn on or off without you worrying about the wiring.
+
+
+### Applying Dependency Inversion to a Payment Example
+
+
+In our payment example, the low-level modules are the concrete payment classes like Wire and Payoneer. These classes contain the specific implementations of payment processing, similar to the wires behind the wall.
+
+
+The high-level module is the controller, which receives user input and decides which payment implementation to use to return the expected response.
+
+
+Currently, the controller depends directly on the concrete payment classes (Wire and Payoneer), which is like digging into the wall to trigger the right wire. Similarly, the payment classes depend on concrete repository classes (e.g., Payoneer repository, Wire repository), not on abstractions.
+
+
+This tight coupling makes testing difficult because you cannot easily mock dependencies. It also reduces flexibility if you want to swap implementations later, especially as the product scales.
+
+
+### Inverting Dependencies
+
+
+To improve this, we invert the dependencies so that both low-level and high-level modules depend on interfaces (abstractions) rather than concrete implementations. This allows easy interchange of implementations without affecting the system.
+
+
+### Creating Repository Interfaces
+
+
+Start by abstracting repositories. For example, create an interface for the Wire repository:
+
+
+```php
+namespace App\Contracts;
+
+
+interface WireRepositoryInterface
+{
+    public function getFields();
+    public function getValues();
+    public function store(array $data);
+    public function delete(int $id);
+    public function makePrimer();
+}
+```
+
+
+Similarly, create a `PayoneerRepositoryInterface` with its own methods.
+
+
+### Implementing Interfaces in Repositories
+
+
+In the concrete repository classes, implement the corresponding interfaces:
+
+
+```php
+use App\Contracts\WireRepositoryInterface;
+
+
+class WireRepository implements WireRepositoryInterface
+{
+    // Implement interface methods here
+}
+```
+
+
+Do the same for the Payoneer repository.
+
+
+### Refactoring Services to Depend on Interfaces
+
+
+In service classes like `WireService` and `PayoneerService`, replace dependencies on concrete repositories with dependencies on the interfaces:
+
+
+```php
+use App\Contracts\WireRepositoryInterface;
+
+
+class WireService
+{
+    protected WireRepositoryInterface $wireRepository;
+
+
+    public function __construct(WireRepositoryInterface $wireRepository)
+    {
+        $this->wireRepository = $wireRepository;
+    }
+}
+```
+
+
+Repeat for the Payoneer service.
+
+
+### Binding Interfaces to Implementations
+
+
+To make this work, bind interfaces to concrete implementations in a service provider, typically `AppServiceProvider`:
+
+
+```php
+use App\Contracts\WireRepositoryInterface;
+use App\Repositories\WireRepository;
+use App\Contracts\PayoneerRepositoryInterface;
+use App\Repositories\PayoneerRepository;
+
+
+public function register()
+{
+    $this->app->bind(WireRepositoryInterface::class, WireRepository::class);
+    $this->app->bind(PayoneerRepositoryInterface::class, PayoneerRepository::class);
+}
+```
+
+
+Now, whenever Laravel resolves an interface, it will instantiate the corresponding concrete class.
+
+
+### Benefits
+
+
+This setup allows you to swap out concrete implementations easily, which is especially useful in testing. You can mock interfaces without relying on actual database connections or external services.
+
+
+### Final Notes
+
+
+After making these changes, the Payoneer page and other parts of the app should continue to work as expected, but now with better adherence to the Dependency Inversion Principle.
+
+
+
+
+Add, Don't Change
+The open-closed principle, the "O" in SOLID, states that your code should be open for extension but closed for modification. This means you should be able to add new functionality without changing existing code.
+
+
+For example, consider an open-source package like Laravel's Authenticate Middleware. You never modify the package code directly; instead, you extend it by creating a new class that implements or overrides the necessary methods. This approach keeps the core package stable and well-tested.
+
+
+In practice, this means adding new code on top of existing code rather than altering it.
+
+
+---
+
+
+### Applying the Open-Closed Principle to Payment Options
+
+
+Previously, the controller had too much knowledge about specific payment classes like Wire and Payoneer, deciding which to use based on input. To adhere to the open-closed principle, we refactor this by using Laravel's service container to bind an interface to concrete implementations dynamically.
+
+
+In the service provider, bind the `PaymentOptionInterface` with a closure that returns the correct implementation based on user input:
+
+
+```php
+$this->app->bind(PaymentOptionInterface::class, function ($app) {
+    $paymentType = request()->input('payment_type');
+
+
+    if ($paymentType === 'wire') {
+        return $app->make(WirePayment::class);
+    } elseif ($paymentType === 'payoneer') {
+        return $app->make(PayoneerPayment::class);
+    }
+
+
+    throw new \Exception("Unsupported payment type: {$paymentType}");
+});
+```
+
+
+In the controller, inject the `PaymentOptionInterface` instead of concrete classes:
+
+
+```php
+public function __construct(PaymentOptionInterface $paymentOption)
+{
+    $this->paymentOption = $paymentOption;
+}
+```
+
+
+Now, the controller no longer decides which payment class to instantiate; the service container resolves it based on input.
+
+
+---
+
+
+### Adding a New Payment Option
+
+
+To add a new payment option, such as Wwise:
+
+
+1. Create a repository interface for Wwise, similar to existing payment repositories.
+2. Implement the repository interface in a Wwise repository class.
+3. Create a Wwise service class implementing `PaymentOptionInterface`, handling the payment logic and dynamic fields.
+4. Update the service provider to bind the new payment type:
+
+
+```php
+if ($paymentType === 'wwise') {
+    return $app->make(WwisePayment::class);
+}
+```
+
+
+This approach allows adding new payment methods by adding new code only, without modifying existing controllers, services, repositories, or views.
+
+
+---
+
+
+This design follows the open-closed principle, making the system extensible and easier to maintain.
+
+
+
+
+Don't Overdo SOLID
+When building an extensible system—such as one supporting multiple payment options—you might initially design abstractions to handle various implementations. However, as requirements evolve, this complexity can become cumbersome, especially if your application only uses a single payment method like wire transfer.
+
+
+## The Challenge of Over-Engineering
+
+
+For example, if you need to add a new field like an address with Google API integration for address search, your first instinct might be to dive into the Blade views to add the input. But if your views dynamically pull data from a service, you’ll need to trace back through controllers, services, and repositories to find where to add the new field.
+
+
+This layered abstraction, while scalable, can make simple changes unnecessarily complex and harder to navigate.
+
+
+## Simplifying for Your Use Case
+
+
+If your application only supports one payment method, you can simplify by:
+
+
+- Removing dynamic payment type selection.
+- Handling fields manually in the view instead of dynamically pulling them.
+- Passing user data directly to the view without extra abstraction layers.
+
+
+This approach reduces complexity and speeds up development for straightforward use cases.
+
+
+## Balancing Design Principles and Practicality
+
+
+While solid design principles like dependency inversion and single responsibility are valuable, they should serve to make your code easier to maintain and extend—not more complicated.
+
+
+Consider:
+
+
+- Anticipated future changes: Invest in abstractions if you expect multiple payment types or evolving requirements.
+- Simplicity: Avoid over-fragmenting responsibilities if it makes the code harder to understand.
+
+
+For instance, splitting payment management into too many tiny services (e.g., separate classes for field management, storing, deleting) can fragment your codebase and hinder navigation.
+
+
+Instead, group related responsibilities logically, such as having one service for payment management and another for payment processing.
+
+
+## Rule of Thumb
+
+
+Choose design principles and patterns that make your code:
+
+
+- Easier to read
+- Easier to understand
+- Easier to manage
+- Easier to extend
+
+
+If your current structure feels overly complex, revisit and refactor it to improve clarity and maintainability.
+
+
+
+
+Consider Scratch Refactoring
+Now, what if you inherited a project that's badly written? The code is tightly coupled, untestable, and each bug fix or new feature becomes a challenge on its own. Most of the time, you spend much more time reading the code than writing new code. It's a daunting task, but for many projects, it's a reality. You need to invest time to understand how the existing code works.
+
+
+Let's expand our payment example with some payment processing functionality. There is a payment processing controller that represents legacy code. The payment class houses everything related to payments: processing, management, and handling data from the database with raw queries. It's complex, long, and difficult to navigate. It’s neither small nor specific. It violates the single responsibility principle and other good design practices.
+
+
+Suppose you need to add another payment option to the processing module. You must dig through the code to understand what it does before adding the requested functionality. The problem is that the code is overwhelming, and as a newcomer, you’re unsure where to start.
+
+
+## Techniques for Understanding Legacy Code
+
+
+With legacy code, the best approach is to start small and incremental. Going through one component at a time can slowly build your understanding of the software. Working on a concrete feature or bug fix is the best way to start because it gives you a focused module to understand, which then unravels the rest.
+
+
+### Tracing the Execution Flow
+
+
+The first step is to trace the execution flow. In reality, you would open your browser, locate the existing functionality, and find the request URL. For example, if the URL is `admin/processPayments`, you map it to the controller class handling the logic.
+
+
+Inside the controller, locate the `processPayments` method. This method creates an instance of the payment class and calls its `processPayments` method with `startDate` and `endDate` parameters.
+
+
+Then, in the payment class, the `processPayments` method receives the start and end dates and retrieves all scheduled payments from the database within that date range. It loops through all payments and calls another method, `processPayment`, for each.
+
+
+Inside `processPayment`, there is a switch block that handles different payment types. This is likely where your change will be implemented.
+
+
+### Scratch Refactoring
+
+
+Apart from following the execution flow, another useful tactic is called *scratch refactoring*. This helps you understand difficult code better.
+
+
+<blockquote>
+Scratch refactoring means taking some time to refactor the code without worrying if it will work. You spend a limited amount of time (e.g., 30 minutes) before starting the actual functionality, going through the code flow and trying to improve it as you go.
+</blockquote>
+
+
+For example, in the payment class, you might rename poorly named methods and variables to more meaningful names like `startDate` and `endDate` to improve readability.
+
+
+You might also refactor the switch block handling payment types by introducing a more extensible structure. For instance, create a variable to hold payment processors and define classes for each payment type (e.g., PayPal, Payoneer). These classes would implement a common interface or contract with a `processPayment` method.
+
+
+Instead of the switch, you check if the processor exists and call its `processPayment` method. If the processor is not set, return an invalid payment type error. This approach makes the code easier to extend and maintain.
+
+
+All the existing methods related to payment processing would then be moved to these new classes, and the legacy switch block and related methods become obsolete.
+
+
+### Purpose of Scratch Refactoring
+
+
+The goal is to understand legacy code by refactoring and structuring it in a way that makes sense for the functionality. This does *not* mean you are actually refactoring the production code or that you need to test and deploy these changes. It is a mental exercise to help you grasp how the code behaves.
+
+
+After the allocated time, you discard the scratch refactoring changes without saving. Let the new understanding sink in. With this extra knowledge about the class structure, you can then start actual refactoring and implement new functionality more confidently.
+
+
+
+
+How to Test Untestable Code
+There's one very effective way to start writing tests in legacy code without touching the code itself. It's called characterization testing, which does not aim to catch bugs but to understand and characterize the current behavior of the existing code.
+
+
+These tests serve as a baseline to ensure that when you modify or extend the code, you don't unintentionally change its existing behavior.
+
+
+Let's see how this looks in practice. We'll create characterization tests for our payment processing functionality.
+
+
+I created this class called `ProcessPaymentTest`, and I'll create a single method named `testX`. An interesting idea introduced by Michael Feathers, who is the father of characterization testing, is to start with a test named `X`.
+
+
+The purpose of this is to demonstrate that you know nothing about the expected behavior of this piece of code. After you start exploring this behavior, you become curious and dig further into additional scenarios or edge cases, trying to understand what the code does.
+
+
+This is an excellent method both for documenting the existing code and for gaining a vast amount of understanding of the functionality. It's an excellent next step after you've done scratch refactoring.
+
+
+I close the body of the method just to try to understand the behavior from the characterization test.
+
+
+I start by creating an instance of my payment class.
+
+
+Note that characterization tests are written for legacy code where the code is so coupled together, it's difficult to test it properly using mocks or stubs. You need to be aware of the implications it could have on the database, so prepare a testing database structure.
+
+
+This exercise assumes that we have that set up already in the background.
+
+
+Now I'm creating a new object of my payment class, and I want to test the `processPayment` method.
+
+
+I see that it receives some variable. I still don't know what it should contain, so I will just start with assumptions.
+
+
+```php
+$this->assertEquals('success', $payment->processPayment(['amount' => 100]));
+```
+
+
+I say "success," assuming that if this method is successful, it would return a success message.
+
+
+Now I want to call `processPayment` on my payment object, and I'll send it an array with `amount` because any payment should have an amount, right?
+
+
+This is the purpose of characterization tests. It's supposed to be this simple because you have no further understanding of how the code works.
+
+
+When you start unraveling this, you will get much closer to the actual functionality of the code, and you will get an understanding that will help you write proper tests later on.
+
+
+This is the reason we named our test `X`, and this is why we are starting with assumptions.
+
+
+Let's run our test now.
+
+
+Running the test named `X`, we are expecting "success," but it returns "account number is required."
+
+
+This means that we have failed to send some parameter to our payment method because it can't find the account number.
+
+
+This has helped me understand a bit more about the behavior of this piece of the code, so let's open it further.
+
+
+It receives `userId`, so this object should have a `userId` and an `amount`. It's an object, not an array.
+
+
+Let's adjust that here.
+
+
+```php
+$paymentDetails = (object) ['amount' => 100, 'userId' => 1];
+```
+
+
+Let's rerun the test.
+
+
+Okay, we got a successful transaction.
+
+
+The success message is different, so now I can copy this, move it to our tests, and rename this to `testSuccessfulTransaction`.
+
+
+Now you can explore further scenarios from here.
+
+
+I know that my user with ID 1 has wire as a payment type, so let's see what else we can understand.
+
+
+I will open the `processWirePayment` method.
+
+
+We have a Bank API here, and the Bank API is behaving somehow; it's hard to understand. Let's see how we can work with it.
+
+
+I can isolate this in a separate test, `testSuccessfulWire`.
+
+
+Again, I need an instance of the payment class.
+
+
+Now I want to test this method with payment details and amount.
+
+
+I'm not really sure what the structure should be, but from here I can understand that it requires an account number, account name, and SWIFT code, so let's write it like that.
+
+
+```php
+$paymentDetails = (object) [
+    'accountNumber' => '123456789',
+    'accountName' => 'John Doe',
+    'swift' => 'ABCDEF12'
+];
+$amount = 1000;
+```
+
+
+Then I want to validate the response of this method.
+
+
+Sending the details, I expect:
+
+
+```php
+$this->assertEquals('Transaction successful', $payment->processWirePayment($paymentDetails, $amount));
+```
+
+
+Let's see if it works.
+
+
+The test `testSuccessfulWire` failed; the response is not "Transaction successful," but "account number is required."
+
+
+Let's go back; this should be an object, not an array.
+
+
+Great, we are on track. I just missed a zero in the amount, so let's fix it.
+
+
+Perfect. This is helping me get a bigger understanding of how the wire processing method works.
+
+
+It returns the success message that we have established, and now let's explore it further.
+
+
+If I open the method, I can see that here we have an instance of some Bank API, and what it's checking for is the bank.
+
+
+I'm not really sure what this is, but it receives a SWIFT code, so it might be validating whether the bank is accurate.
+
+
+Going back to my test, I can just change this SWIFT code. This is hypothetically a valid SWIFT code that I have entered, so a valid format of a SWIFT code.
+
+
+I can replace it with something like `XXX` and see how this behaves with my tests.
+
+
+Execute them again. Now we expected a successful transaction, but we got "invalid SWIFT code."
+
+
+That means that this part of the API is validating the bank depending on the provided SWIFT code.
+
+
+It has helped us understand better that part of the functionality.
+
+
+Now I can also write another test here, saying `testInvalidSwiftCode`, and do this:
+
+
+```php
+$paymentDetails->swift = 'XXX';
+$this->assertEquals('Invalid SWIFT code', $payment->processWirePayment($paymentDetails, $amount));
+```
+
+
+Let's try it again. Great, it worked.
+
+
+I'm slowly beginning to understand the code better, and I'm slowly documenting the functionality, which is even more valuable because whoever comes after me can understand much quicker what it's all about, how it works, and all of the nuances present in the code.
+
+
+## Snapshot Testing
+
+
+Now, what happens if instead of a simple text output, your code does something else in the background, like loading a view, for example?
+
+
+It's difficult to validate that with simple assertions.
+
+
+Luckily, there's something called snapshot testing that is very useful in situations like this.
+
+
+There's a package for this called `phpunit/phpunit-snapshot-assertions`.
+
+
+Let's find the installation guide, copy this, require it in our project, and then go back to our test.
+
+
+I will need to include `MatchesSnapshots` here, so:
+
+
+```php
+use Spatie\Snapshots\MatchesSnapshots;
+
+
+class ProcessPaymentTest extends TestCase
+{
+    use MatchesSnapshots;
+
+
+    public function testSnap()
+    {
+        $payment = new Payment();
+        $result = $payment->processPayment((object) ['amount' => 100, 'userId' => 1]);
+        $this->assertMatchesSnapshot($result);
+    }
+}
+```
+
+
+Now, to work with snapshot testing, I created another method named `testSnap`. Instead of asserting a string, I removed the previous assertion and want to assert if it matches a snapshot.
+
+
+What will happen is the first time I execute the test, it will generate a snapshot in a folder, and then every time I execute the test again, it will compare against the snapshot that I already have to make sure that it all works as expected.
+
+
+Let's test it.
+
+
+It passed.
+
+
+I already had a snapshot of this, and it reran the test and passed because it matches the existing snapshot.
+
+
+Everything else after this will merge the whole process with a simple string comparison.
+
+
+From here, you can explore all other behaviors of the code by tweaking the input values.
+
+
+Just be careful: snapshots are generated for each function on the first execution, and you'll likely need to create multiple functions for all of the different scenarios that you want to explore.
+
+
+
+
+Extending Code That Wasn't Design for Extensibility
+When code is tightly coupled and classes are large, it tends to attract more code that is also tightly coupled and poorly designed. Imagine a large payment class that handles multiple responsibilities, such as processing various payment options within a single method.
+
+
+If you need to extend this class to support a new payment option like Wwise, you might be tempted to add another case to a switch statement and then add a new method for that payment type. This approach increases the complexity of the payment class and adds more responsibilities related to Wwise payments.
+
+
+Without test coverage, it's difficult to verify the new code, and even if you want to test it, the tight coupling makes it challenging. This situation can lead to regression bugs where existing functionality breaks unintentionally or side effects occur due to changes in the old code.
+
+
+In the next videos, we'll explore better strategies to add new functionality to legacy code, whether you have time to refactor or not.
+
+
+
+
+Leverage Seams to Add New Functionality to Existing Code
+When modifying legacy code, a recommended approach is to first write characterization tests, then refactor the existing code slightly to improve design, and finally add new code for additional functionality, calling it from the existing code.
+
+
+Having written characterization tests, the next step is to identify a **seam**—a point in the code where new functionality can be introduced with minimal impact. Seams are soft spots in code that allow safe and easy changes.
+
+
+For implementing a new Wise payment option, a good seam is the method responsible for processing payments. Currently, this method uses a conditional block to decide which payment method to call based on the payment type.
+
+
+To follow SOLID principles and improve maintainability, refactor this method using the **Strategy pattern**. This involves:
+
+
+- Defining constants for payment types (e.g., PayPal = 1).
+- Creating a contract (interface) `PaymentProcessor` that outlines the required methods, such as `processPayment`.
+- Implementing separate classes for each payment processor (e.g., `WireProcessor`, `PayoneerProcessor`, `PaypalProcessor`), each implementing the interface.
+- Adding a property `$paymentProcessors` in the payment class that maps payment types to processor instances.
+
+
+In the constructor, initialize the `$paymentProcessors` array with instances of each processor class.
+
+
+Refactor the `processPayment` method to:
+
+
+- Check if a processor exists for the given payment type.
+- If not, return an invalid response.
+- Otherwise, delegate the processing to the corresponding processor's `processPayment` method.
+
+
+This refactoring makes the payment class open for extension but closed for modification, adhering to the open-closed principle.
+
+
+### Implementing the Wise Processor
+
+
+Create a new class for the Wise payment processor implementing the `PaymentProcessor` interface. Implement the `processPayment` method to handle Wise-specific logic.
+
+
+### Maintaining Backward Compatibility
+
+
+Legacy code might call specific methods directly. To avoid breaking existing functionality, keep the old method (e.g., `processWirePayment`) but delegate its logic to the new processor class.
+
+
+### Testing
+
+
+Run tests to ensure existing functionality works. Initially, tests for the new Wise processor may fail if the implementation is incomplete. Complete the implementation and verify all tests pass.
+
+
+### Benefits
+
+
+- Easier to add new payment types by creating new processor classes.
+- Cleaner, more maintainable code following SOLID principles.
+- Safer refactoring by isolating changes to specific classes.
+- Avoids modifying existing code unnecessarily, reducing risk.
+
+
+This approach makes your payment processing codebase more scalable and easier to maintain over time.
+
+
+Add Functionality by Applying the Sprout and Wrap Techniques
+When implementing new functionality without investing time in refactoring, two useful techniques are the **sprout** and **wrap** methods.
+
+
+### Sprout Technique
+
+
+The sprout technique involves creating new functionality as separate, well-designed, and testable code without modifying existing code extensively.
+
+
+For example, to add Wise as a new payment processor:
+
+
+- Create a new `WiseProcessor` class implementing a `processPayment` method.
+- Follow SOLID principles by depending on abstractions rather than concrete implementations.
+- In your existing payment manager class, add a property for the Wise processor.
+- Adjust the constructor or relevant method to use the Wise processor when appropriate.
+- The rest of the payment options remain untouched, preserving existing functionality.
+
+
+This approach allows you to add new features cleanly and incrementally, improving scalability and maintainability without risking the stability of existing code.
+
+
+### Wrap Technique
+
+
+The wrap technique is useful when you want to extend existing legacy code by wrapping it with new code that follows best practices.
+
+
+For example, to automatically generate invoices for every processed payment:
+
+
+- Rename the existing `processPayment` method to `processPaymentLegacy`.
+- Create a new `processPayment` method that calls the legacy method.
+- Before calling the legacy method, invoke new code to generate an invoice.
+- After the legacy method, invoke new code to mark the invoice as paid if the transaction was successful.
+
+
+This way, you extend functionality by adding new behavior before and after the legacy code, without modifying the legacy code itself.
+
+
+### Benefits
+
+
+Both sprout and wrap techniques:
+
+
+- Allow adding new, well-structured, and testable code.
+- Avoid extensive refactoring of existing code.
+- Prevent the codebase from becoming more complicated or fragile.
+- Support gradual improvement and scalability.
+
+
+In practice, these techniques help maintain clean architecture while evolving your application efficiently.
+
+
+
+
+Leave the Codebase Than You Found It
+Leaving the codebase cleaner than you found it is a common piece of advice from clean code advocates. Beyond renaming variables and extracting code snippets into separate methods, it can be challenging to know what else to do.
+
+
+## Using Scenes for Safer Changes
+
+
+One tactic is to find or create *scenes* in legacy code—isolated parts of the code that allow safer changes or additions. For example, extracting payment processing logic into a strategy pattern replaces a switch block with calls to appropriate processor classes. This improves structure and makes extending functionality easier.
+
+
+## Extracting Instantiations for Testability
+
+
+Direct instantiation of concrete classes, such as creating a new `BankAPI` instance inline, makes testing difficult because you cannot easily mock those dependencies.
+
+
+To improve testability without a full refactor, extract the creation of such instances into separate methods:
+
+
+```php
+public function createBankAPI()
+{
+    return new BankAPI();
+}
+```
+
+
+Then replace direct instantiations with calls to this method. In tests, you can subclass and override this method to return mocks:
+
+
+```php
+class TestablePayment extends Payment
+{
+    public $mockBankAPI;
+
+
+    public function createBankAPI()
+    {
+        return $this->mockBankAPI;
+    }
+}
+```
+
+
+This allows isolated testing by injecting mocks without modifying the entire legacy code.
+
+
+## Sprout and Wrap Techniques
+
+
+When adding new functionality, the **sprout** technique suggests creating new code elsewhere following best practices, then referencing it from the legacy code. This avoids complicating existing code.
+
+
+The **wrap** technique is useful when you need to perform actions before or after calling legacy code. You create a new method (e.g., `processWirePaymentLegacy`) that wraps the original method call with additional behavior. This keeps existing code intact while enabling extensions.
+
+
+## Incremental Improvements Matter
+
+
+Even without dedicated refactoring time, taking small, incremental steps like these can significantly improve the codebase's structure and maintainability, making it easier to navigate and extend over time.
+
+
+
+
+
+
+
+
+
+
+
+
+Wrap Up
+Writing good code is not only about improving your own experience when working on a new feature or bug fix. It profoundly impacts the performance of the whole team. The same functionality can take either weeks or days to implement, depending on how your code is structured.
+
+
+When implementing a new module from scratch, always keep the context of your project in mind and take the time to set up the code in a way that makes it easy to maintain and extend. Separate responsibilities, abstract dependencies, and write tests to ensure your code works regardless of concrete implementations.
+
+
+The time needed to design proper code and write tests should always be part of the original estimation. This is not extra work or something your manager should approve separately; it is an indivisible part of the task.
+
+
+If your code is tightly coupled and messy, it becomes difficult to keep new code clean and follow best practices. Even if you don't have time to refactor the original code fully, there are techniques to improve the codebase incrementally.
+
+
+When pressured by deadlines, use the sprout and rev techniques to reference new, clean code within legacy codebases quickly. When you have more time, invest in refactoring using seams, and always maintain a safety net with characterization tests.
+
+
+As motivation, a 1% improvement each sprint results in a 30% improvement over a year. Don't waste that potential.
+
+
+Remember, clean code is not a destination but a mindset—a continuous journey of producing code that is easy to manage. Enjoy that journey.

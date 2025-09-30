@@ -1,0 +1,643 @@
+﻿Introducing Context
+Contexts are a concept similar to sessions, but scoped to an individual request. While a session is a centralized data store accessible throughout the entire application across multiple requests, a context is a centralized data store accessible only during a single request. Whatever data you put in the context will be forgotten once the request ends.
+
+
+This makes contexts useful for many scenarios, even if at first you might wonder why you'd want to use them.
+
+
+## Example: Tracking Active Investment Account
+
+
+Imagine an investment portal where a user signs in and can have multiple investment accounts. On the accounts page, the user selects one account as the active account to view its details. We need to track which account the user has selected.
+
+
+In the authenticated session controller, after authenticating the user and regenerating the session, the default account is stored inside the session as the active account:
+
+
+```php
+// Example snippet from the authenticated session controller
+session(['active_account' => $defaultAccount->id]);
+```
+
+
+In the account controller's index method, which lists all accounts for the user, we fetch all accounts and get the active account from the session, then pass both to the view:
+
+
+```php
+$accounts = $user->accounts;
+$activeAccountId = session('active_account');
+
+
+return view('accounts.index', compact('accounts', 'activeAccountId'));
+```
+
+
+Inside the index view, we iterate over the accounts and check if the current account is the active one:
+
+
+```blade
+@foreach ($accounts as $account)
+    @if ($activeAccountId === $account->id)
+        <span>This is the active account</span>
+    @else
+        <form method="POST" action="{{ route('accounts.setActive') }}">
+            @csrf
+            <input type="hidden" name="account_id" value="{{ $account->id }}">
+            <button type="submit">Set Active</button>
+        </form>
+    @endif
+@endforeach
+```
+
+
+The controller method to set the active account validates the account belongs to the user and then updates the session:
+
+
+```php
+public function setActive(Request $request)
+{
+    $accountId = $request->input('account_id');
+    $account = $request->user()->accounts()->findOrFail($accountId);
+    session(['active_account' => $account->id]);
+
+
+    // Additional logic...
+}
+```
+
+
+## Using Context for Logging
+
+
+Whenever a user sets the active account, it is helpful to log this action to track user behavior:
+
+
+```php
+\Log::info('User changed account', [
+    'user_id' => $request->user()->id,
+    'account_id' => $account->id,
+]);
+```
+
+
+However, instead of explicitly passing contextual data to every log entry, you can use the context feature to automatically include data with all logs during a request.
+
+
+Before logging, add data to the context:
+
+
+```php
+use Illuminate\Support\Facades\Context;
+
+
+Context::add('account_id', $account->id);
+
+
+\Log::info('User changed account', [
+    'user_id' => $request->user()->id,
+]);
+```
+
+
+Now, the `account_id` will automatically be included in all log entries for this request.
+
+
+If you want to add data to the context but keep it hidden from logs, use the `addHidden` method:
+
+
+```php
+Context::addHidden('active_account', $activeAccount);
+```
+
+
+To retrieve hidden context data, use:
+
+
+```php
+$activeAccount = Context::getHidden('active_account');
+```
+
+
+This allows you to use context as a centralized data store for the request without cluttering your logs with sensitive or unnecessary information.
+
+
+## Summary
+
+
+- Contexts are like sessions but scoped to a single request.
+- They provide a centralized data store accessible throughout the application during that request.
+- Context data automatically appears in logs, making it easier to track request-specific metadata.
+- Hidden context values allow storing data without including it in logs.
+- Using context can simplify passing data around and enrich logging without repetitive code.
+
+
+In the next episode, we will explore practical ways to use context effectively in your applications.
+
+
+
+
+Loading Contextual Data
+In the previous episode, we discussed the concept of context—a centralized data store for an individual request—and covered the basics of how to use it. However, we didn't fully explore *why* you'd want to use context or the best way to load data into it.
+
+
+Loading data directly inside every controller method is tedious and repetitive. Instead, the best place to load data into the context is middleware, which runs before your controllers and can prepare shared data for the entire request lifecycle.
+
+
+## Why Use Context?
+
+
+Imagine an application where a user signs in and selects an account to view. The app needs to keep track of the active account so that when the user navigates to different pages (e.g., financials), the account information is readily available.
+
+
+While session storage can hold this data, session data resides outside of memory—in a database, file, or cache—so the application must fetch it repeatedly. Laravel caches session data efficiently, but nothing beats the speed of in-memory storage.
+
+
+The context acts as an in-memory data store, making data accessible throughout the application during a request, including controllers, services, and views.
+
+
+For example, you might want to display the active account name on the dashboard without manually passing it through every controller or view.
+
+
+## Loading Data into Context via Middleware
+
+
+Create middleware called `AddContext` whose sole responsibility is to load data into the context:
+
+
+```php
+public function handle($request, Closure $next)
+{
+    Context::add([
+        'activeAccount' => session('active_account'),
+        'user' => auth()->user(),
+    ]);
+
+
+    return $next($request);
+}
+```
+
+
+This middleware adds the active account (from the session) and the authenticated user to the context, making them accessible throughout the request.
+
+
+## Using Context in Views and Controllers
+
+
+In your views, you can retrieve data from the context facade:
+
+
+```php
+{{ Context::get('activeAccount')->name }}
+```
+
+
+This avoids having to pass the active account explicitly from controllers.
+
+
+Similarly, in controllers, you can access the context data instead of fetching it again:
+
+
+```php
+$user = Context::get('user');
+```
+
+
+## Important Considerations
+
+
+Because context stores data in memory, be mindful of what you put there. Storing large objects or unnecessary data can consume excessive memory, especially in applications with many concurrent users.
+
+
+If possible, store only essential pieces of information, such as IDs, rather than entire objects.
+
+
+## Applying Middleware
+
+
+Register the middleware and apply it to routes that require context data, typically grouped with authentication middleware:
+
+
+```php
+Route::middleware(['auth', 'add.context'])->group(function () {
+    // Protected routes here
+});
+```
+
+
+This ensures the context is populated for every request to these routes.
+
+
+## Simplifying Context Usage
+
+
+You can combine multiple data additions into a single `add` call by passing an associative array, as shown above.
+
+
+## Summary
+
+
+- Context is an in-memory data store for request-specific data.
+- Middleware is the ideal place to load data into context.
+- Use context to share data like the active account and authenticated user across controllers, services, and views.
+- Be cautious about memory usage; store only what you need.
+- Access context data via the context facade anywhere in your application.
+
+
+This approach streamlines data access and reduces repetitive code, making your application cleaner and more efficient.
+Using Context in Jobs
+This context feature is aptly named because it allows us to capture and use data that is contextual to a single request. We can use that data anywhere within our application—inside controllers, services, views, and even within any jobs dispatched from a request.
+
+
+Off screen, I have implemented more of this application. There is a contact us page, which is only for signed-in users. I want it to be as easy as possible so that all they have to do is type their message and send it. They don't need to provide a name, email address, or anything else because we already have that information. We know who is signed in and what account they currently have active.
+
+
+I want to pull that information from the context so that all we have to do is get the message and then dispatch a job. For example, we could have a `ContactUsJob` and dispatch it with the contact message from the request, which would give us everything we need.
+
+
+Let me back up a second. The idea of context is, well, contextual. We can add any data that should be considered part of the context for a request. The message coming from the user is contextual—it is part of the request and very important.
+
+
+Instead of passing the message to the job, we could add the contact message to the context and access it inside the job. Whether this is a good idea or not is debatable. In this case, it makes sense to pass the message directly to the job, but using the context is also an option. It's up to you how you want to approach it.
+
+
+## Creating the Contact Us Job
+
+
+Let's create the job called `ContactUsJob`. This will be a simple job that uses the mail facade to send a new `ContactUsNotification`, passing in the contact message.
+
+
+In the job constructor, we'll add a public string property for the contact message:
+
+
+```php
+public string $contactMessage;
+```
+
+
+This will allow us to pass the contact message when dispatching the job.
+
+
+After implementing the job, import the `ContactUsJob` class and close the contact controller since we're mostly done with it.
+
+
+## Implementing the Contact Us Notification
+
+
+Next, we need to implement the `ContactUsNotification`. Open the notification class and make a few changes, then create the view for the email.
+
+
+The "to" and "from" email addresses will come from the account manager. The email will be sent to the account manager and come from Investor Relations, which is the name I've chosen since this is an investment portal.
+
+
+Set the subject to "Contact Us."
+
+
+We need to pass the contact message to the notification so it can be used in the email view. We'll create a view called `emails.contact` and include other necessary data such as the user information and the account the user currently has selected.
+
+
+Use the `with` method to pass data to the view:
+
+
+```php
+->with([
+    'user' => context()->get('user'),
+    'account' => context()->get('activeAccount'),
+    'contactMessage' => $this->contactMessage,
+])
+```
+
+
+Inside the view, we can refer to these variables directly.
+
+
+## Creating the Email View
+
+
+Navigate to the `resources/views/emails` folder and create a file named `contact.blade.php`. Add boilerplate HTML with a title of "Contact Us."
+
+
+For the body, include the user information and the contact message. For example:
+
+
+```html
+<h1>Contact Us from User</h1>
+<p>User ID: {{ $user->id }}</p>
+<p>User Name: {{ $user->name }}</p>
+<p>Account ID: {{ $account->id }}</p>
+<p>Account Name: {{ $account->name }}</p>
+<p>Message:</p>
+<p>{{ $contactMessage }}</p>
+```
+
+
+Including both the user ID and name is useful since users can have the same name, but the ID uniquely identifies them.
+
+
+## Testing the Queue and Logging
+
+
+Run the queue listener with:
+
+
+```bash
+php artisan queue:listen
+```
+
+
+Open the Laravel log to monitor output. Remove any unnecessary logging middleware so that only email-related logs appear.
+
+
+Send a message through the contact page and check the log. You should see an email logged from Investor Relations to the account manager with the subject "Contact Us." The body will contain the user information, the selected account, and the message.
+
+
+Try selecting a different account and send another message. The log should reflect the new account details.
+
+
+## Using Context for the Contact Message
+
+
+Instead of passing the contact message directly to the job, we can add it to the context as hidden data:
+
+
+```php
+context()->addHidden('contactMessage', $message);
+```
+
+
+This way, the message won't be logged by default since it could be large or sensitive.
+
+
+Update the `ContactUsJob` to remove the contact message property and constructor parameter. Inside the notification, retrieve the message from the context's hidden data:
+
+
+```php
+$contactMessage = context()->getHidden('contactMessage');
+```
+
+
+Test this by selecting a different account and sending a message like "This message is in the context." Clear the log before sending to easily verify the output.
+
+
+The log should show the user and account information, the account number instead of the ID (if you prefer), and the message retrieved from the context.
+
+
+## Summary
+
+
+The context feature is fantastic. It allows us to capture contextual information for a request and use that data anywhere within our application—controllers, services, views, jobs, anything. This flexibility makes managing request-specific data much easier and cleaner.
+
+
+
+
+Testing with Context
+The context is a fantastic feature, and I highly encourage you to use it in your applications. However, you might be wondering how to test parts of your application that rely on context. The good news is that context is essentially a dependency injection container—you inject dependencies into it and then use those dependencies wherever needed. Testing with context is therefore straightforward and follows familiar principles.
+
+
+## Testing with Context
+
+
+Let's consider a test for a dashboard that displays the account name. The test will:
+
+
+- Make a GET request to the dashboard.
+- Assert that the response status is OK (not a 500 or 404).
+- Assert that the account name, e.g., "Foo's Guitars," is visible.
+
+
+If you plan to use context throughout your application, it makes sense to set up the context before each test.
+
+
+### Setting Up Test Data
+
+
+Before each test, create a user using a factory. The specific user details don't matter much here. Then create an account with the name "Foo's Guitars" and associate it with the user.
+
+
+To access the dashboard as this user, use the `actingAs` method, passing in the user.
+
+
+```php
+$this->actingAs($user)->get('/dashboard');
+```
+
+
+However, this test will initially fail with a 500 error because the account is not set in the context.
+
+
+### Diagnosing the Failure
+
+
+Checking the logs reveals an error: attempting to read the `name` property on `null`. This indicates that the active account in the context is `null`.
+
+
+The context is populated via middleware, which adds the user from the auth facade and the active account from the session. Since the session does not have the active account set during the test, the context's active account is `null`.
+
+
+### Fixing the Test Setup
+
+
+You might try setting the active account in the context directly within the test setup, but this won't work because the middleware overwrites the context with data from the session.
+
+
+The correct fix is to add the active account to the session in the test:
+
+
+```php
+$this->withSession(['active_account' => $account])
+     ->actingAs($user)
+     ->get('/dashboard');
+```
+
+
+This ensures the middleware finds the active account in the session and sets it in the context, allowing the test to pass.
+
+
+## Considering More Flexible Approaches
+
+
+If you want more flexibility to provide the account through the context during setup rather than relying on the session, you will need to adjust your code accordingly. This might break the current implementation but can be designed around.
+
+
+We'll explore how to do that in the next episode.
+
+
+
+
+Conditionally Adding Contextual Data
+In the previous episode, we used context inside our tests effectively, but now we want more flexibility: the ability to directly inject any account into the context and use that account for testing.
+
+
+To achieve this, we need to adjust our middleware because it currently overwrites the active account context key.
+
+
+### Making Middleware More Intelligent
+
+
+We can check if the context already has the active account key using the `has` method. If the key does not exist, we add it from the session using the `add` method:
+
+
+```php
+if (! $context->has('active_account')) {
+    $context->add('active_account', $session->get('active_account'));
+}
+```
+
+
+This prevents overwriting an existing context key and allows injecting accounts directly.
+
+
+### Updating Tests for Flexibility
+
+
+In our test setup (`beforeEach`), we make the user and account accessible as properties and call `actingAs($user)` to authenticate.
+
+
+We then write two tests:
+
+
+- One that adds the account to the context directly.
+- Another that adds the account via the session using `withSession()`.
+
+
+This approach lets us test both ways of providing the active account.
+
+
+### Ensuring Tests Fail and Pass
+
+
+Initially, we run tests to confirm they fail without the proper context setup. After adding the context or session data, the tests pass.
+
+
+To avoid conflicts, we can clear any existing active account in the context before adding it to the session by calling:
+
+
+```php
+$context->forget('active_account');
+```
+
+
+This ensures the middleware adds the account from the session correctly.
+
+
+### Alternative Middleware Approach Using `win`
+
+
+Another way to write the middleware is using the `win` method, which accepts:
+
+
+1. A Boolean condition (e.g., whether the context has the active account key).
+2. A closure to execute if the condition is true (do nothing).
+3. A closure to execute if the condition is false (add the active account from the session).
+
+
+Example:
+
+
+```php
+$context->win(
+    $context->has('active_account'),
+    fn() => null,
+    fn() => $context->add('active_account', $session->get('active_account'))
+);
+```
+
+
+While this is concise, it can be harder to read, so the earlier approach might be preferable.
+
+
+### Next Steps
+
+
+We are almost done exploring context. Next, we'll look at the concept of stacks and how to hook into lifecycle events to further enhance our application's behavior.
+
+
+
+
+Using Stacks and Handling Events
+The context has a feature called *stacks*, which you can think of as an array. Unlike working with a simple key and value, a stack is a key associated with an array that you can push values into and later retrieve to work with the data.
+
+
+For example, whenever we dispatch our `ContactUsJob`, we can push an entry into a stack named `queued_jobs` to track that this job was queued. This could be useful if you want to maintain historical information about jobs queued during the lifecycle of a request.
+
+
+Inside the job's `handle` method, instead of calling `add` on the context, you call `push` to add a value to the stack:
+
+
+```php
+Context::push('queued_jobs', json_encode($this));
+```
+
+
+You don't need to initialize the stack as an array; it's handled automatically.
+
+
+## Testing the Stack
+
+
+In your test, you can retrieve the stack using the `get` method:
+
+
+```php
+$stack = Context::get('queued_jobs');
+$this->assertCount(1, $stack);
+```
+
+
+Even though it's a stack (array), you use `get` to retrieve it.
+
+
+If you dispatch multiple jobs, the stack will contain multiple entries. For example, dispatching two jobs will result in a stack with two elements.
+
+
+## Summary of Stacks
+
+
+- A stack is essentially an array stored in the context.
+- Use `push` to add items to the stack.
+- Use `get` to retrieve the entire array.
+- Useful for tracking multiple related pieces of data during a request lifecycle.
+- Note: stacks are arrays, not Laravel collections.
+
+
+## Context Events: Dehydrating and Hydrated
+
+
+There are two events you can listen for, typically set up in the `boot` method of your `AppServiceProvider`:
+
+
+### Dehydrating
+
+
+This event fires whenever a job is dispatched to the queue. You receive a context repository instance and can add extra data to the context before the job is serialized and sent to the queue.
+
+
+### Hydrated
+
+
+This event fires when a queued job begins execution. You again receive the context repository and can retrieve any data added during the dehydrating phase.
+
+
+## Example Use Case
+
+
+The documentation example passes the application's locale configuration during the dehydrating event:
+
+
+```php
+Context::dehydrating(function ($context) {
+    $context->addHidden('locale', config('app.locale'));
+});
+```
+
+
+Then, during the hydrated event, the job checks if the `locale` value exists in the context and sets the application's locale accordingly.
+
+
+This mechanism allows you to pass data seamlessly between dispatch and execution of queued jobs.
+
+
+## When to Use These Events
+
+
+While useful for passing data like locale or other contextual information, in many cases you may not need to use these events. They are available if your application requires such functionality.
