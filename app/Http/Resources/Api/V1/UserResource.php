@@ -30,3 +30,5 @@ class UserResource extends JsonResource
         ];
     }
 }
+
+

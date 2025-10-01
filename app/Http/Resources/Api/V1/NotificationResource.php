@@ -27,3 +27,5 @@ class NotificationResource extends JsonResource
         ];
     }
 }
+
+

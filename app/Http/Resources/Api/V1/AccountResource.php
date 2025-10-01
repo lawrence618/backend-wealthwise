@@ -31,3 +31,5 @@ class AccountResource extends JsonResource
         ];
     }
 }
+
+

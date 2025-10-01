@@ -29,3 +29,5 @@ class GoalResource extends JsonResource
         ];
     }
 }
+
+

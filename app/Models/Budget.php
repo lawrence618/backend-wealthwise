@@ -41,3 +41,5 @@ class Budget extends Model
         return $this->belongsTo(Account::class);
     }
 }
+
+
