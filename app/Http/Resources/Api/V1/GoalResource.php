@@ -31,3 +31,4 @@ class GoalResource extends JsonResource
 }
 
 
+

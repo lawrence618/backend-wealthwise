@@ -1,0 +1,668 @@
+---
+description: Complete Docker setup guide for Laravel projects with development and production configurations
+globs: **/*.php, **/Dockerfile, **/docker-compose*.yml, **/Makefile
+alwaysApply: true
+---
+
+# Laravel Docker Setup Guide
+
+This guide provides a complete Docker setup for Laravel projects with development and production configurations.
+
+## Quick Start
+
+1. **Copy Docker files** to your Laravel project root
+2. **Run setup**: `make dev` or `docker compose up -d`
+3. **Access**: http://localhost:8080
+
+## File Structure
+
+```
+laravel-project/
+├── Dockerfile
+├── docker-compose.yml
+├── docker-compose.prod.yml
+├── Makefile
+├── .dockerignore
+└── docker/
+    ├── nginx/
+    │   ├── default.conf
+    │   └── nginx-prod.conf
+    ├── php/
+    │   ├── php.ini
+    │   ├── php-dev.ini
+    │   └── php-simple.ini
+    ├── mysql/
+    │   ├── my.cnf
+    │   └── my-prod.cnf
+    ├── redis/
+    │   ├── redis.conf
+    │   └── redis-prod.conf
+    └── scripts/
+        ├── docker-setup.sh
+        └── docker-prod.sh
+```
+
+## Core Files
+
+### Dockerfile
+
+```dockerfile
+FROM php:8.3-fpm-alpine AS base
+
+# Install system dependencies
+RUN apk add --no-cache \
+    nginx \
+    mysql-client \
+    redis \
+    git \
+    curl \
+    libpng-dev \
+    libxml2-dev \
+    zip \
+    unzip \
+    oniguruma-dev \
+    libzip-dev \
+    freetype-dev \
+    libjpeg-turbo-dev \
+    libwebp-dev \
+    libxpm-dev
+
+# Install PHP extensions
+RUN docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp --with-xpm \
+    && docker-php-ext-install -j$(nproc) \
+        pdo_mysql \
+        pdo_pgsql \
+        pdo_sqlite \
+        mbstring \
+        exif \
+        pcntl \
+        bcmath \
+        gd \
+        zip \
+        intl \
+        opcache
+
+# Install Redis extension
+RUN pecl install redis && docker-php-ext-enable redis
+
+# Install Composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+# Install Node.js
+RUN apk add --no-cache nodejs npm
+
+# Set working directory
+WORKDIR /var/www/html
+
+# Copy composer files
+COPY composer.json composer.lock ./
+
+# Copy application code first (needed for artisan)
+COPY . .
+
+# Create necessary directories and set permissions
+RUN mkdir -p bootstrap/cache storage/logs storage/framework/cache storage/framework/sessions storage/framework/views \
+    && chown -R www-data:www-data /var/www/html \
+    && chmod -R 755 /var/www/html/storage \
+    && chmod -R 755 /var/www/html/bootstrap/cache
+
+# Create minimal .env file for artisan commands
+RUN echo "APP_NAME=Laravel" > .env \
+    && echo "APP_ENV=local" >> .env \
+    && echo "APP_KEY=" >> .env \
+    && echo "APP_DEBUG=true" >> .env \
+    && echo "APP_URL=http://localhost" >> .env \
+    && echo "DB_CONNECTION=sqlite" >> .env \
+    && echo "DB_DATABASE=wealthwise" >> .env \
+    && echo "CACHE_DRIVER=file" >> .env \
+    && echo "SESSION_DRIVER=database" >> .env \
+    && echo "QUEUE_CONNECTION=sync" >> .env
+
+# Install PHP dependencies (skip scripts to avoid artisan issues)
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-progress --no-scripts
+
+# Install Node dependencies
+RUN npm ci --only=production
+
+# Copy PHP configuration
+COPY docker/php/php.ini /usr/local/etc/php/conf.d/99-custom.ini
+
+# Copy Nginx configuration
+COPY docker/nginx/default.conf /etc/nginx/http.d/default.conf
+
+# Set proper permissions
+RUN chown -R www-data:www-data /var/www/html \
+    && chmod -R 755 /var/www/html/storage \
+    && chmod -R 755 /var/www/html/bootstrap/cache
+
+# Stage 2: Development image
+FROM base AS development
+
+# Install development dependencies
+RUN composer install --optimize-autoloader --no-interaction --no-progress
+
+# Install development tools
+RUN apk add --no-cache \
+    bash \
+    vim \
+    nano
+
+# Copy development configuration
+COPY docker/php/php-simple.ini /usr/local/etc/php/conf.d/99-dev.ini
+
+# Expose port
+EXPOSE 9000
+
+# Start PHP-FPM
+CMD ["php-fpm"]
+
+# Stage 3: Production image
+FROM base AS production
+
+# Remove development dependencies
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-progress \
+    && npm prune --production
+
+# Copy production configurations
+COPY docker/nginx/nginx-prod.conf /etc/nginx/http.d/default.conf
+COPY docker/php/php-prod.ini /usr/local/etc/php/conf.d/99-prod.ini
+
+# Set production permissions
+RUN chown -R www-data:www-data /var/www/html \
+    && chmod -R 755 /var/www/html/storage \
+    && chmod -R 755 /var/www/html/bootstrap/cache
+
+# Expose port
+EXPOSE 9000
+
+# Start PHP-FPM
+CMD ["php-fpm"]
+```
+
+### docker-compose.yml (Development)
+
+```yaml
+version: '3.8'
+
+services:
+  # Laravel Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: wealthwise-laravel-app
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    environment:
+      - APP_ENV=local
+      - APP_DEBUG=true
+    networks:
+      - wealthwise-network
+
+  # Nginx Web Server
+  nginx:
+    image: nginx:alpine
+    container_name: wealthwise-nginx
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - .:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/http.d/default.conf
+    depends_on:
+      - app
+    networks:
+      - wealthwise-network
+
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: wealthwise-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: wealthwise
+      MYSQL_USER: wealthwise
+      MYSQL_PASSWORD: wealthwise
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./docker/mysql/my.cnf:/etc/mysql/conf.d/custom.cnf
+    networks:
+      - wealthwise-network
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: wealthwise-redis
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_data:/data
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf
+    command: redis-server /usr/local/etc/redis/redis.conf
+    networks:
+      - wealthwise-network
+
+  # Laravel Horizon (Queue Worker)
+  horizon:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: wealthwise-horizon
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    environment:
+      - APP_ENV=local
+    command: php artisan horizon
+    depends_on:
+      - mysql
+      - redis
+    networks:
+      - wealthwise-network
+
+  # MailHog (Email Testing)
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: wealthwise-mailhog
+    restart: unless-stopped
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # Web UI
+    networks:
+      - wealthwise-network
+
+  # Laravel Telescope (Debugging)
+  telescope:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: wealthwise-telescope
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    environment:
+      - APP_ENV=local
+    command: php artisan serve --host=0.0.0.0 --port=8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      - mysql
+      - redis
+    networks:
+      - wealthwise-network
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  wealthwise-network:
+    driver: bridge
+```
+
+### Makefile
+
+```makefile
+# Laravel Docker Management
+
+.PHONY: help dev prod stop restart logs shell mysql redis clean
+
+help: ## Show this help message
+	@echo 'Usage: make [target]'
+	@echo ''
+	@echo 'Targets:'
+	@awk 'BEGIN {FS = ":.*?## "} /^[a-zA-Z_-]+:.*?## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+dev: ## Start development environment
+	docker compose -f docker-compose.yml up --build -d
+
+prod: ## Start production environment
+	docker compose -f docker-compose.prod.yml up --build -d
+
+stop: ## Stop all containers
+	docker compose down
+
+restart: ## Restart all containers
+	docker compose restart
+
+logs: ## Show logs for all services
+	docker compose logs -f
+
+logs-app: ## Show logs for app service
+	docker compose logs -f app
+
+logs-nginx: ## Show logs for nginx service
+	docker compose logs -f nginx
+
+shell: ## Access app container shell
+	docker compose exec app sh
+
+mysql: ## Access MySQL database
+	docker compose exec mysql mysql -u wealthwise -p wealthwise
+
+redis: ## Access Redis CLI
+	docker compose exec redis redis-cli
+
+clean: ## Remove all containers and volumes
+	docker compose down -v
+	docker system prune -f
+
+migrate: ## Run database migrations
+	docker compose exec app php artisan migrate
+
+seed: ## Run database seeders
+	docker compose exec app php artisan db:seed
+
+fresh: ## Fresh migration with seeding
+	docker compose exec app php artisan migrate:fresh --seed
+
+test: ## Run tests
+	docker compose exec app php artisan test
+
+install: ## Install dependencies
+	docker compose exec app composer install
+	docker compose exec app npm install
+
+build: ## Build containers
+	docker compose build
+
+status: ## Show container status
+	docker compose ps
+```
+
+## Configuration Files
+
+### PHP Configuration (docker/php/php-simple.ini)
+
+```ini
+[PHP]
+; Simple PHP configuration for Docker
+engine = On
+short_open_tag = Off
+precision = 14
+output_buffering = 4096
+zlib.output_compression = Off
+implicit_flush = Off
+unserialize_callback_func =
+serialize_precision = -1
+disable_functions =
+disable_classes =
+zend.enable_gc = On
+zend.exception_ignore_args = On
+zend.exception_string_param_max_len = 15
+
+; Resource Limits
+max_execution_time = 300
+max_input_time = 300
+memory_limit = 512M
+
+; Error handling and logging
+display_errors = On
+display_startup_errors = On
+log_errors = On
+log_errors_max_len = 1024
+ignore_repeated_errors = Off
+ignore_repeated_source = Off
+report_memleaks = On
+html_errors = On
+error_log = /var/log/php_errors.log
+
+; Data Handling
+variables_order = "GPCS"
+request_order = "GP"
+register_argc_argv = Off
+auto_globals_jit = On
+post_max_size = 100M
+auto_prepend_file =
+auto_append_file =
+default_mimetype = "text/html"
+default_charset = "UTF-8"
+
+; File Uploads
+file_uploads = On
+upload_max_filesize = 100M
+max_file_uploads = 20
+
+; Fopen wrappers
+allow_url_fopen = On
+allow_url_include = Off
+default_socket_timeout = 60
+
+; Dynamic Extensions
+; Extensions are loaded by Dockerfile, no need to load them again
+
+; OPcache
+opcache.enable = 1
+opcache.memory_consumption = 128
+opcache.interned_strings_buffer = 8
+opcache.max_accelerated_files = 4000
+opcache.revalidate_freq = 2
+opcache.fast_shutdown = 1
+
+; Session
+session.save_handler = files
+session.save_path = "/tmp"
+session.use_strict_mode = 0
+session.use_cookies = 1
+session.use_only_cookies = 1
+session.name = PHPSESSID
+session.auto_start = 0
+session.cookie_lifetime = 0
+session.cookie_path = /
+session.cookie_domain =
+session.cookie_httponly = 1
+session.serialize_handler = php
+session.gc_probability = 1
+session.gc_divisor = 1000
+session.gc_maxlifetime = 1440
+session.referer_check =
+session.cache_limiter = nocache
+session.cache_expire = 180
+session.use_trans_sid = 0
+session.sid_length = 26
+session.trans_sid_tags = "a=href,area=href,frame=src,form="
+session.sid_bits_per_character = 5
+```
+
+### Nginx Configuration (docker/nginx/default.conf)
+
+```nginx
+server {
+    listen 80;
+    server_name localhost;
+    root /var/www/html/public;
+    index index.php index.html;
+
+    # Security headers
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "no-referrer-when-downgrade" always;
+    add_header Content-Security-Policy "default-src 'self' http: https: data: blob: 'unsafe-inline'" always;
+
+    # Gzip compression
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_proxied expired no-cache no-store private auth;
+    gzip_types
+        text/plain
+        text/css
+        text/xml
+        text/javascript
+        application/x-javascript
+        application/xml+rss
+        application/javascript
+        application/json
+        application/xml
+        image/svg+xml;
+
+    # Handle Laravel routes
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    # Handle PHP files
+    location ~ \.php$ {
+        fastcgi_pass app:9000;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        include fastcgi_params;
+        fastcgi_hide_header X-Powered-By;
+    }
+
+    # Deny access to hidden files
+    location ~ /\. {
+        deny all;
+    }
+
+    # Deny access to sensitive files
+    location ~* \.(env|log|htaccess|htpasswd|ini|log|sh|sql|conf)$ {
+        deny all;
+    }
+
+    # Cache static assets
+    location ~* \.(css|js|png|jpg|jpeg|gif|ico|svg|woff|woff2|ttf|eot)$ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+}
+```
+
+## Setup Instructions
+
+### 1. Initial Setup
+
+```bash
+# Copy all Docker files to your Laravel project root
+# Update container names and database names in docker-compose.yml
+# Update .env file with proper database configuration
+
+# Start development environment
+make dev
+
+# Run migrations
+make migrate
+
+# Access application
+open http://localhost:8080
+```
+
+### 2. Environment Configuration
+
+Update your `.env` file:
+
+```env
+APP_NAME=YourApp
+APP_ENV=local
+APP_KEY=base64:your-app-key
+APP_DEBUG=true
+APP_URL=http://localhost:8080
+
+DB_CONNECTION=mysql
+DB_HOST=mysql
+DB_PORT=3306
+DB_DATABASE=wealthwise
+DB_USERNAME=wealthwise
+DB_PASSWORD=wealthwise
+
+CACHE_DRIVER=redis
+SESSION_DRIVER=redis
+QUEUE_CONNECTION=redis
+
+REDIS_HOST=redis
+REDIS_PASSWORD=null
+REDIS_PORT=6379
+
+MAIL_MAILER=smtp
+MAIL_HOST=mailhog
+MAIL_PORT=1025
+MAIL_USERNAME=null
+MAIL_PASSWORD=null
+MAIL_ENCRYPTION=null
+MAIL_FROM_ADDRESS=hello@example.com
+MAIL_FROM_NAME="${APP_NAME}"
+```
+
+### 3. Common Commands
+
+```bash
+# Development
+make dev          # Start development environment
+make stop         # Stop all containers
+make restart      # Restart containers
+make logs         # View logs
+make shell        # Access app container
+
+# Database
+make migrate      # Run migrations
+make seed         # Run seeders
+make fresh        # Fresh migration with seeding
+
+# Testing
+make test         # Run tests
+
+# Maintenance
+make clean        # Remove containers and volumes
+make status       # Show container status
+```
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Port conflicts**: Change ports in docker-compose.yml
+2. **Permission issues**: Run `make shell` and fix permissions
+3. **Database connection**: Check .env configuration
+4. **Container restart loops**: Check logs with `make logs`
+
+### Debug Commands
+
+```bash
+# Check container status
+docker compose ps
+
+# View specific logs
+docker compose logs app
+docker compose logs nginx
+docker compose logs mysql
+
+# Access container shell
+docker compose exec app sh
+docker compose exec mysql mysql -u root -p
+
+# Check PHP configuration
+docker compose exec app php --ini
+```
+
+## Production Deployment
+
+1. Use `docker-compose.prod.yml` for production
+2. Set up SSL certificates
+3. Configure proper environment variables
+4. Use external database and Redis
+5. Set up monitoring and logging
+
+## Best Practices
+
+- **Always use volumes** for persistent data
+- **Set proper permissions** for storage directories
+- **Use environment variables** for configuration
+- **Keep containers lightweight** by using multi-stage builds
+- **Monitor resource usage** in production
+- **Use health checks** for critical services
+- **Backup volumes** regularly
+- **Keep Docker images updated** for security
+
+This setup provides a complete, production-ready Docker environment for Laravel projects with all necessary services and configurations.
