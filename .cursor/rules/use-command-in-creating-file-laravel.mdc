@@ -153,12 +153,50 @@ php artisan make:resource ProductResource
 
 ### Integration with Development Workflow
 
-When creating files for the Zenith project:
+When creating files for the WealthWise Personal Finance API:
 
-1. **Backend Services**: Use `make:model` for data models (Asset, PriceTick, User)
-2. **API Controllers**: Use `make:controller --api` for REST endpoints
-3. **WebSocket Events**: Use `make:event` and `make:listener` for real-time features
-4. **Jobs**: Use `make:job` for background processing of market data
-5. **Requests**: Use `make:request` for validation of API endpoints
+1. **Laravel Sail**: Always prefix commands with `./vendor/bin/sail artisan` for Sail environment
+2. **Backend Services**: Use `make:model` for data models (Account, Transaction, Budget, Goal, etc.)
+3. **API Controllers**: Use `make:controller --api` for REST endpoints
+4. **Repository Pattern**: Create repository interfaces and implementations manually after model creation
+5. **Jobs**: Use `make:job` for background processing if needed
+6. **Requests**: Use `make:request` for validation of API endpoints (StoreAccountRequest, UpdateTransactionRequest)
+7. **Resources**: Use `make:resource` for API JSON transformation (AccountResource, TransactionResource)
+8. **Policies**: Use `make:policy` for authorization (AccountPolicy, TransactionPolicy)
 
-This approach ensures consistency, follows Laravel best practices, and leverages the full power of the Laravel framework.
+### WealthWise Project Examples
+
+```bash
+# Create Account model with migration and factory
+./vendor/bin/sail artisan make:model Account -mf
+
+# Create Transaction model with migration and factory
+./vendor/bin/sail artisan make:model Transaction -mf
+
+# Create Account controller (API resource controller)
+./vendor/bin/sail artisan make:controller Api/AccountController --resource
+
+# Create Transaction controller (API resource controller)
+./vendor/bin/sail artisan make:controller Api/TransactionController --resource
+
+# Create Form Requests for Accounts
+./vendor/bin/sail artisan make:request Api/Account/StoreAccountRequest
+./vendor/bin/sail artisan make:request Api/Account/UpdateAccountRequest
+
+# Create Form Requests for Transactions
+./vendor/bin/sail artisan make:request Api/Transaction/StoreTransactionRequest
+./vendor/bin/sail artisan make:request Api/Transaction/UpdateTransactionRequest
+
+# Create API Resources
+./vendor/bin/sail artisan make:resource Api/AccountResource
+./vendor/bin/sail artisan make:resource Api/TransactionResource
+
+# Create Policies
+./vendor/bin/sail artisan make:policy AccountPolicy --model=Account
+./vendor/bin/sail artisan make:policy TransactionPolicy --model=Transaction
+
+# Create Auth Controller
+./vendor/bin/sail artisan make:controller Api/AuthController
+```
+
+This approach ensures consistency, follows Laravel best practices, leverages Laravel Sail for development, and follows the Repository Pattern architecture required for this project.

@@ -1,12 +1,12 @@
 ---
-description: Comprehensive Laravel file and folder structure based on best practices from Laravel documentation
+description: Laravel WealthWise Application - File and folder structure for building a personal finance management system with Repository Pattern, Sanctum Auth, Laravel Octane, and API Resources
 globs: app/**/*.php, config/**/*.php, database/**/*.php, resources/**/*.php, routes/**/*.php, tests/**/*.php
 alwaysApply: true
 ---
 
-# Laravel File & Folder Structure Best Practices
+# Laravel WealthWise Application - File & Folder Structure
 
-This rule defines the recommended file and folder structure for Laravel applications based on industry best practices, modular architecture, and defensive programming principles.
+This rule defines the recommended file and folder structure for WealthWise, a Laravel-based personal finance management application following Repository Pattern, using Laravel Sanctum for authentication, Laravel Octane for high performance, and implementing RESTful API best practices.
 
 ## **Core Application Structure**
 
@@ -19,143 +19,313 @@ app/
 ├── Exceptions/
 │   └── Handler.php         # Global exception handler
 ├── Http/
-│   ├── Controllers/        # API and Web controllers
-│   │   ├── Api/           # API-specific controllers
-│   │   └── Web/           # Web-specific controllers
-│   ├── Middleware/         # Custom middleware
-│   ├── Requests/          # Form request validation
-│   │   ├── Api/           # API request validation
-│   │   └── Web/           # Web request validation
-│   └── Resources/         # API resources
-│       └── Api/           # API resource transformers
+│   ├── Controllers/
+│   │   └── Api/
+│   │       ├── AuthController.php              # Sanctum authentication (login/logout/register)
+│   │       ├── AccountController.php           # Account CRUD operations (ResourceController)
+│   │       ├── TransactionController.php       # Transaction CRUD operations (ResourceController)
+│   │       ├── CategoryController.php          # Category management (ResourceController)
+│   │       ├── PlannedPaymentController.php    # Planned payments CRUD (ResourceController)
+│   │       ├── BudgetController.php            # Budget CRUD operations (ResourceController)
+│   │       ├── GoalController.php              # Goal CRUD operations (ResourceController)
+│   │       ├── DebtController.php              # Debt tracking CRUD (ResourceController)
+│   │       ├── DashboardController.php         # Dashboard summary and statistics
+│   │       └── StatisticsController.php        # Analytics and reports generation
+│   ├── Middleware/
+│   │   ├── EnsureAccountOwnership.php          # Verify account belongs to user
+│   │   ├── EnsureTransactionOwnership.php      # Verify transaction belongs to user
+│   │   └── EnsureFinancialDataOwnership.php    # Generic ownership verification
+│   ├── Requests/
+│   │   └── Api/
+│   │       ├── Auth/
+│   │       │   ├── LoginRequest.php            # Login validation
+│   │       │   └── RegisterRequest.php         # Registration validation
+│   │       ├── Account/
+│   │       │   ├── StoreAccountRequest.php     # Account creation validation
+│   │       │   └── UpdateAccountRequest.php    # Account update validation
+│   │       ├── Transaction/
+│   │       │   ├── StoreTransactionRequest.php # Transaction creation validation
+│   │       │   └── UpdateTransactionRequest.php # Transaction update validation
+│   │       ├── PlannedPayment/
+│   │       │   ├── StorePlannedPaymentRequest.php  # Planned payment creation
+│   │       │   └── UpdatePlannedPaymentRequest.php # Planned payment update
+│   │       ├── Budget/
+│   │       │   ├── StoreBudgetRequest.php      # Budget creation validation
+│   │       │   └── UpdateBudgetRequest.php     # Budget update validation
+│   │       ├── Goal/
+│   │       │   ├── StoreGoalRequest.php        # Goal creation validation
+│   │       │   └── UpdateGoalRequest.php       # Goal update validation
+│   │       └── Debt/
+│   │           ├── StoreDebtRequest.php        # Debt creation validation
+│   │           └── UpdateDebtRequest.php       # Debt update validation
+│   └── Resources/
+│       └── Api/
+│           ├── AccountResource.php             # Account JSON transformation
+│           ├── TransactionResource.php         # Transaction JSON transformation
+│           ├── CategoryResource.php            # Category JSON transformation
+│           ├── PlannedPaymentResource.php      # Planned payment JSON transformation
+│           ├── BudgetResource.php              # Budget JSON transformation
+│           ├── GoalResource.php                # Goal JSON transformation
+│           ├── DebtResource.php                # Debt JSON transformation
+│           ├── DashboardResource.php           # Dashboard summary transformation
+│           └── StatisticsResource.php          # Statistics and reports transformation
 ├── Models/
-│   ├── Traits/            # Reusable model traits
-│   └── [ModelName].php    # Eloquent models
+│   ├── User.php                                # User model with Sanctum traits
+│   ├── Account.php                             # Account model (bank, credit card, cash, investment)
+│   ├── Transaction.php                         # Transaction model (income/expense records)
+│   ├── Category.php                            # Category model with hierarchical support
+│   ├── PlannedPayment.php                      # Planned payment model with recurrence logic
+│   ├── Budget.php                              # Budget model (periodic and one-time)
+│   ├── Goal.php                                # Financial goal model
+│   └── Debt.php                                # Debt tracking model (lent/borrowed)
 ├── Providers/
-│   ├── AppServiceProvider.php
-│   ├── AuthServiceProvider.php
-│   ├── EventServiceProvider.php
-│   └── RouteServiceProvider.php
-├── Services/              # Business logic services
-│   ├── Contracts/         # Service interfaces
-│   └── [ServiceName].php  # Service implementations
-├── Repositories/          # Data access layer
-│   ├── Contracts/         # Repository interfaces
-│   └── [RepositoryName].php
-├── Events/               # Event classes
-├── Listeners/            # Event listeners
-├── Jobs/                 # Queue jobs
-├── Mail/                 # Mailable classes
-├── Notifications/        # Notification classes
-├── Policies/             # Authorization policies
-├── Rules/                # Custom validation rules
-├── Traits/               # Reusable traits
-├── ValueObjects/         # Value objects for type safety
-└── Helpers/              # Helper functions and classes
+│   ├── AppServiceProvider.php                  # Register application services
+│   ├── AuthServiceProvider.php                 # Register policies
+│   └── RepositoryServiceProvider.php           # Bind repository interfaces
+├── Repositories/
+│   ├── Contracts/
+│   │   ├── AccountRepositoryInterface.php      # Account repository contract
+│   │   ├── TransactionRepositoryInterface.php  # Transaction repository contract
+│   │   ├── PlannedPaymentRepositoryInterface.php # Planned payment repository contract
+│   │   ├── BudgetRepositoryInterface.php       # Budget repository contract
+│   │   ├── GoalRepositoryInterface.php         # Goal repository contract
+│   │   └── DebtRepositoryInterface.php         # Debt repository contract
+│   └── Eloquent/
+│       ├── AccountRepository.php               # Eloquent account repository
+│       ├── TransactionRepository.php           # Eloquent transaction repository
+│       ├── PlannedPaymentRepository.php        # Eloquent planned payment repository
+│       ├── BudgetRepository.php                # Eloquent budget repository
+│       ├── GoalRepository.php                  # Eloquent goal repository
+│       └── DebtRepository.php                  # Eloquent debt repository
+├── Policies/
+│   ├── AccountPolicy.php                       # Account authorization logic
+│   ├── TransactionPolicy.php                   # Transaction authorization logic
+│   ├── PlannedPaymentPolicy.php                # Planned payment authorization logic
+│   ├── BudgetPolicy.php                        # Budget authorization logic
+│   ├── GoalPolicy.php                          # Goal authorization logic
+│   └── DebtPolicy.php                          # Debt authorization logic
+└── Services/
+    ├── AccountService.php                      # Account business logic and balance calculations
+    ├── TransactionService.php                  # Transaction processing and categorization
+    ├── PlannedPaymentService.php               # Recurrence calculation and forecasting
+    ├── BudgetService.php                       # Budget progress calculation
+    ├── GoalService.php                         # Goal progress tracking
+    ├── StatisticsService.php                   # Analytics and report generation
+    ├── CurrencyService.php                     # Currency conversion logic
+    └── ForecastService.php                     # Balance forecasting logic
 ```
 
-### **Modular Architecture (Optional)**
-For larger applications, consider a modular structure:
-```
-modules/
-├── [ModuleName]/
-│   ├── Models/
-│   ├── Http/
-│   │   ├── Controllers/
-│   │   ├── Middleware/
-│   │   └── Requests/
-│   ├── Services/
-│   ├── Repositories/
-│   ├── Events/
-│   ├── Listeners/
-│   ├── Jobs/
-│   ├── Policies/
-│   ├── Rules/
-│   └── Tests/
-```
 
 ## **Configuration Structure (`config/`)**
 ```
 config/
 ├── app.php               # Application configuration
-├── auth.php              # Authentication configuration
-├── cache.php             # Cache configuration
-├── cors.php              # CORS configuration
-├── database.php          # Database configuration
-├── filesystems.php       # File system configuration
-├── logging.php           # Logging configuration
-├── mail.php              # Mail configuration
-├── queue.php             # Queue configuration
-├── services.php          # Third-party services
+├── auth.php              # Authentication configuration (guards, providers)
+├── cache.php             # Cache configuration (Redis for production)
+├── cors.php              # CORS configuration for Nuxt frontend
+├── database.php          # Database configuration (SQLite/PostgreSQL/MySQL)
+├── octane.php            # Laravel Octane configuration (Swoole/RoadRunner)
+├── sanctum.php           # Laravel Sanctum API authentication
 ├── session.php           # Session configuration
-└── [custom].php          # Custom configuration files
+└── currencies.php        # Multi-currency support configuration (optional)
 ```
 
 ## **Database Structure (`database/`)**
 ```
 database/
-├── factories/            # Model factories
-│   └── [ModelName]Factory.php
-├── migrations/           # Database migrations
-│   └── [timestamp]_[description].php
-├── seeders/              # Database seeders
-│   ├── DatabaseSeeder.php
-│   └── [ModelName]Seeder.php
-└── database.sqlite       # SQLite database (development)
+├── factories/
+│   ├── UserFactory.php                              # User factory for testing
+│   ├── AccountFactory.php                           # Account factory for testing
+│   ├── TransactionFactory.php                       # Transaction factory for testing
+│   ├── CategoryFactory.php                          # Category factory for testing
+│   ├── PlannedPaymentFactory.php                    # Planned payment factory for testing
+│   ├── BudgetFactory.php                            # Budget factory for testing
+│   ├── GoalFactory.php                              # Goal factory for testing
+│   └── DebtFactory.php                              # Debt factory for testing
+├── migrations/
+│   ├── 2024_01_01_000000_create_users_table.php                    # Users: id, name, email, password, timestamps
+│   ├── 2024_01_01_000001_create_cache_table.php                    # Cache table
+│   ├── 2024_01_01_000002_create_jobs_table.php                     # Jobs table (for queues)
+│   ├── 2024_01_02_000000_add_two_factor_columns_to_users_table.php # 2FA support (optional)
+│   ├── 2024_01_03_000000_create_personal_access_tokens_table.php   # Sanctum authentication tokens
+│   ├── 2024_01_04_000000_create_categories_table.php               # Categories: id, name, type, icon, color, parent_id
+│   ├── 2024_01_05_000000_create_accounts_table.php                 # Accounts: id, user_id, name, type, currency, initial_balance, current_balance, is_active
+│   ├── 2024_01_06_000000_create_transactions_table.php             # Transactions: id, user_id, account_id, category_id, type, amount, date, description, notes
+│   ├── 2024_01_07_000000_create_planned_payments_table.php         # Planned payments: id, user_id, category_id, account_id, amount, frequency, dates
+│   ├── 2024_01_08_000000_create_budgets_table.php                  # Budgets: id, user_id, category_id, amount, type, period, dates
+│   ├── 2024_01_09_000000_create_goals_table.php                    # Goals: id, user_id, name, target_amount, current_amount, deadline, status
+│   └── 2024_01_10_000000_create_debts_table.php                    # Debts: id, user_id, type, person_entity, amount, amount_paid, due_date, status
+├── seeders/
+│   ├── DatabaseSeeder.php                           # Main seeder (calls all other seeders)
+│   ├── UserSeeder.php                               # Seed test users (Sarah - Marketing Manager from persona)
+│   ├── CategorySeeder.php                           # Seed default income/expense categories
+│   ├── AccountSeeder.php                            # Seed sample accounts for testing
+│   └── TransactionSeeder.php                        # Seed sample transactions for testing
+└── database.sqlite                                  # SQLite database (development)
 ```
 
 ## **Resources Structure (`resources/`)**
 ```
 resources/
-├── css/
-│   └── app.css          # Main stylesheet
-├── js/
-│   ├── app.js           # Main JavaScript file
-│   └── components/      # Vue/React components
-├── views/
-│   ├── components/      # Blade components
-│   ├── layouts/         # Layout templates
-│   ├── partials/        # Reusable partials
-│   ├── auth/            # Authentication views
-│   ├── dashboard.blade.php
-│   └── welcome.blade.php
 └── lang/                # Language files
     └── en/
-        ├── auth.php
-        ├── validation.php
-        └── messages.php
+        ├── auth.php           # Authentication messages
+        ├── validation.php     # Validation messages
+        └── messages.php       # Custom messages
 ```
+> **Note:** This is primarily an API backend. Views are handled by the Nuxt frontend.
 
 ## **Routes Structure (`routes/`)**
 ```
 routes/
-├── api.php              # API routes
-├── web.php              # Web routes
-├── auth.php             # Authentication routes
-├── console.php          # Console commands
-└── channels.php         # Broadcasting channels
+├── api.php              # API routes (all financial data endpoints, auth)
+├── web.php              # Web routes (minimal, mainly for testing)
+└── console.php          # Console commands
+```
+
+### **API Routes Structure (`routes/api.php`)**
+```php
+// Public routes
+Route::post('/login', [AuthController::class, 'login']);
+Route::post('/register', [AuthController::class, 'register']);
+
+// Protected routes (require Sanctum authentication)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout']);
+    
+    // Dashboard
+    Route::get('/dashboard', [DashboardController::class, 'index']);
+    
+    // Accounts resource routes
+    Route::apiResource('accounts', AccountController::class);
+    Route::patch('/accounts/{account}/toggle-active', [AccountController::class, 'toggleActive']);
+    
+    // Transactions (Records) resource routes
+    Route::apiResource('transactions', TransactionController::class);
+    Route::get('/transactions/search', [TransactionController::class, 'search']);
+    Route::get('/transactions/by-date/{date}', [TransactionController::class, 'getByDate']);
+    Route::get('/transactions/by-date-range', [TransactionController::class, 'getByDateRange']);
+    Route::delete('/transactions/bulk-delete', [TransactionController::class, 'bulkDelete']);
+    
+    // Categories resource routes
+    Route::apiResource('categories', CategoryController::class);
+    
+    // Planned Payments resource routes
+    Route::apiResource('planned-payments', PlannedPaymentController::class);
+    Route::post('/planned-payments/{plannedPayment}/mark-as-paid', [PlannedPaymentController::class, 'markAsPaid']);
+    Route::get('/planned-payments/timeline', [PlannedPaymentController::class, 'timeline']);
+    Route::get('/planned-payments/forecast', [PlannedPaymentController::class, 'forecast']);
+    
+    // Budgets resource routes
+    Route::apiResource('budgets', BudgetController::class);
+    Route::get('/budgets/progress', [BudgetController::class, 'progress']);
+    
+    // Goals resource routes
+    Route::apiResource('goals', GoalController::class);
+    Route::patch('/goals/{goal}/update-progress', [GoalController::class, 'updateProgress']);
+    Route::patch('/goals/{goal}/mark-complete', [GoalController::class, 'markComplete']);
+    
+    // Debts resource routes
+    Route::apiResource('debts', DebtController::class);
+    Route::patch('/debts/{debt}/mark-paid', [DebtController::class, 'markPaid']);
+    Route::patch('/debts/{debt}/partial-payment', [DebtController::class, 'partialPayment']);
+    
+    // Statistics & Reports
+    Route::prefix('statistics')->group(function () {
+        Route::get('/balance', [StatisticsController::class, 'balance']);
+        Route::get('/outlook', [StatisticsController::class, 'outlook']);
+        Route::get('/cash-flow', [StatisticsController::class, 'cashFlow']);
+        Route::get('/spending', [StatisticsController::class, 'spending']);
+        Route::get('/credit', [StatisticsController::class, 'credit']);
+        Route::get('/reports', [StatisticsController::class, 'reports']);
+        Route::get('/assets', [StatisticsController::class, 'assets']);
+    });
+});
 ```
 
 ## **Tests Structure (`tests/`)**
 ```
 tests/
-├── Feature/             # Feature tests
-│   ├── Auth/            # Authentication tests
-│   ├── Api/             # API endpoint tests
-│   └── [FeatureName]/   # Feature-specific tests
-├── Unit/                # Unit tests
-│   ├── Models/          # Model tests
-│   ├── Services/        # Service tests
-│   └── [ClassName]/     # Class-specific tests
-├── Pest.php             # Pest configuration
-└── TestCase.php         # Base test case
+├── Feature/
+│   ├── Auth/
+│   │   ├── LoginTest.php                        # Test login endpoint
+│   │   ├── RegisterTest.php                     # Test registration endpoint
+│   │   └── LogoutTest.php                       # Test logout endpoint
+│   ├── Api/
+│   │   ├── Account/
+│   │   │   ├── AccountCrudTest.php              # Test account CRUD operations
+│   │   │   ├── AccountAuthorizationTest.php     # Test account ownership policies
+│   │   │   └── AccountBalanceTest.php           # Test balance calculations
+│   │   ├── Transaction/
+│   │   │   ├── TransactionCrudTest.php          # Test transaction CRUD operations
+│   │   │   ├── TransactionSearchTest.php        # Test transaction search and filters
+│   │   │   ├── TransactionByDateTest.php        # Test getting transactions by date
+│   │   │   └── TransactionAuthorizationTest.php # Test transaction ownership policies
+│   │   ├── PlannedPayment/
+│   │   │   ├── PlannedPaymentCrudTest.php       # Test planned payment CRUD
+│   │   │   ├── PlannedPaymentRecurrenceTest.php # Test recurrence calculations
+│   │   │   ├── PlannedPaymentForecastTest.php   # Test balance forecasting
+│   │   │   └── PlannedPaymentMarkAsPaidTest.php # Test marking as paid
+│   │   ├── Budget/
+│   │   │   ├── BudgetCrudTest.php               # Test budget CRUD operations
+│   │   │   ├── BudgetProgressTest.php           # Test budget progress calculations
+│   │   │   └── BudgetAuthorizationTest.php      # Test budget ownership policies
+│   │   ├── Goal/
+│   │   │   ├── GoalCrudTest.php                 # Test goal CRUD operations
+│   │   │   ├── GoalProgressTest.php             # Test goal progress tracking
+│   │   │   └── GoalAuthorizationTest.php        # Test goal ownership policies
+│   │   ├── Debt/
+│   │   │   ├── DebtCrudTest.php                 # Test debt CRUD operations
+│   │   │   ├── DebtPaymentTest.php              # Test debt payment tracking
+│   │   │   └── DebtAuthorizationTest.php        # Test debt ownership policies
+│   │   ├── Dashboard/
+│   │   │   └── DashboardTest.php                # Test dashboard summary endpoint
+│   │   └── Statistics/
+│   │       ├── BalanceStatisticsTest.php        # Test balance view statistics
+│   │       ├── CashFlowStatisticsTest.php       # Test cash flow statistics
+│   │       ├── SpendingStatisticsTest.php       # Test spending analysis
+│   │       └── ReportsTest.php                  # Test reports generation
+│   └── Financial/
+│       ├── BalanceCalculationTest.php           # Test balance accuracy
+│       ├── CurrencyConversionTest.php           # Test multi-currency support
+│       └── FinancialIntegrityTest.php           # Test data integrity and audit logs
+├── Unit/
+│   ├── Models/
+│   │   ├── AccountTest.php                      # Test Account model methods
+│   │   ├── TransactionTest.php                  # Test Transaction model methods
+│   │   ├── PlannedPaymentTest.php               # Test PlannedPayment model methods
+│   │   ├── BudgetTest.php                       # Test Budget model methods
+│   │   ├── GoalTest.php                         # Test Goal model methods
+│   │   └── DebtTest.php                         # Test Debt model methods
+│   ├── Services/
+│   │   ├── AccountServiceTest.php               # Test account business logic
+│   │   ├── TransactionServiceTest.php           # Test transaction processing
+│   │   ├── PlannedPaymentServiceTest.php        # Test recurrence calculations
+│   │   ├── BudgetServiceTest.php                # Test budget calculations
+│   │   ├── StatisticsServiceTest.php            # Test statistics generation
+│   │   ├── CurrencyServiceTest.php              # Test currency conversion
+│   │   └── ForecastServiceTest.php              # Test balance forecasting
+│   ├── Repositories/
+│   │   ├── AccountRepositoryTest.php            # Test account repository methods
+│   │   ├── TransactionRepositoryTest.php        # Test transaction repository methods
+│   │   ├── PlannedPaymentRepositoryTest.php     # Test planned payment repository
+│   │   ├── BudgetRepositoryTest.php             # Test budget repository methods
+│   │   ├── GoalRepositoryTest.php               # Test goal repository methods
+│   │   └── DebtRepositoryTest.php               # Test debt repository methods
+│   └── Policies/
+│       ├── AccountPolicyTest.php                # Test account authorization logic
+│       ├── TransactionPolicyTest.php            # Test transaction authorization
+│       ├── BudgetPolicyTest.php                 # Test budget authorization
+│       ├── GoalPolicyTest.php                   # Test goal authorization
+│       └── DebtPolicyTest.php                   # Test debt authorization
+├── Pest.php                                     # Pest PHP configuration
+└── TestCase.php                                 # Base test case with helper methods
 ```
 
 ## **Storage Structure (`storage/`)**
 ```
 storage/
 ├── app/
-│   ├── public/          # Publicly accessible files
 │   └── private/         # Private files
 ├── framework/
 │   ├── cache/           # Application cache
@@ -166,66 +336,312 @@ storage/
     └── laravel.log
 ```
 
-## **Key Principles & Guidelines**
+## **Key Principles & Guidelines for WealthWise Personal Finance API**
 
 ### **✅ DO: Follow These Patterns**
 
-- **Single Responsibility**: Each class should have one reason to change
-- **Interface Segregation**: Create small, specific interfaces
-- **Dependency Injection**: Use constructor injection for dependencies
-- **Strict Typing**: Use `declare(strict_types=1);` in all PHP files
-- **Guard Clauses**: Use early returns to avoid deep nesting
-- **Value Objects**: Create immutable value objects for type safety
-- **Repository Pattern**: Abstract data access behind interfaces
-- **Service Layer**: Keep business logic in dedicated service classes
-- **Form Requests**: Use dedicated request classes for validation
-- **API Resources**: Transform data consistently for API responses
+#### **Repository Pattern (Required)**
+- **Use Repository Interfaces**: Define repository interfaces for all entities (Account, Transaction, Budget, etc.)
+- **Bind in Service Provider**: Register repository bindings in `RepositoryServiceProvider`
+- **Eloquent Implementation**: Implement repositories using Eloquent queries with proper eager loading
+- **Keep Controllers Thin**: Controllers should only call service/repository methods, not query directly
+
+#### **Service Layer for Business Logic (Highly Encouraged)**
+- **Account Service**: Handle balance calculations, currency conversions, and account state management
+- **Transaction Service**: Process transactions, update account balances, and categorize expenses
+- **Planned Payment Service**: Calculate recurrences, generate forecasts, and convert to actual transactions
+- **Budget Service**: Track budget progress, compare actual vs planned spending
+- **Statistics Service**: Generate analytics, reports, and visualizations for all views
+- **Forecast Service**: Project future balances based on planned payments and historical patterns
+
+#### **Resource Controllers & Form Requests (Required)**
+- **Use ResourceController**: Implement all entity controllers as Laravel Resource Controllers
+- **Strict Input Validation**: Every endpoint must use Form Request classes with proper validation rules
+- **Financial Validation**: Validate decimal precision (2 decimal places), currency codes, and date ranges
+- **API Resources**: Use API Resources for consistent JSON transformation of all entities
+- **RESTful Routes**: Follow REST conventions for all CRUD operations
+
+#### **Authorization & Policies (Required)**
+- **Financial Data Isolation**: Users can ONLY access their own financial data
+- **Implement Policies**: Create policies for all entities (Account, Transaction, Budget, Goal, Debt)
+- **Ownership Verification**: Check user_id matches authenticated user in all policies
+- **Middleware Protection**: Use `auth:sanctum` middleware on all protected routes
+- **Policy Registration**: Register all policies in `AuthServiceProvider`
+
+#### **Laravel Sanctum Authentication (Required)**
+- **Token-based Auth**: Use Sanctum tokens for API authentication
+- **Login/Register Endpoints**: Return token on successful login or registration
+- **Logout Endpoint**: Revoke tokens on logout
+- **Protect Routes**: Wrap all financial data routes with `auth:sanctum` middleware
+
+#### **Laravel Octane for Performance (Required)**
+- **High-Performance Request Handling**: Use Laravel Octane with Swoole or RoadRunner
+- **Optimize for Speed**: Cache frequently accessed data (statistics, dashboard summaries)
+- **Efficient Queries**: Use eager loading, proper indexing, and query optimization
+- **Memory Management**: Avoid memory leaks in long-running Octane processes
+
+#### **Financial Data Integrity (Critical)**
+- **Use DECIMAL Type**: Store all monetary values as DECIMAL(15, 2) for precision
+- **Transaction Integrity**: Use database transactions for multi-step financial operations
+- **Balance Accuracy**: Ensure account balances are always accurate and auditable
+- **Audit Trails**: Implement soft deletes and audit logs for financial records
+- **Currency Support**: Handle multi-currency properly with conversion rates
+
+#### **Testing with Pest PHP (Required)**
+- **Feature Tests**: Test all API endpoints with authentication and authorization
+- **Financial Accuracy Tests**: Test balance calculations, budget progress, and forecast accuracy
+- **Authorization Tests**: Test ownership policies for all entities
+- **Repository Tests**: Unit test repository methods with proper data isolation
+- **Service Tests**: Test business logic in service classes
+- **Database Transactions**: Use database transactions for test isolation
 
 ### **❌ DON'T: Avoid These Anti-patterns**
 
-- **Fat Controllers**: Don't put business logic in controllers
-- **Fat Models**: Don't put too much logic in Eloquent models
-- **Global State**: Avoid global variables and static methods
-- **Type Coercion**: Don't rely on PHP's automatic type conversion
-- **Deep Nesting**: Avoid deeply nested conditionals
-- **Tight Coupling**: Don't create direct dependencies between modules
-- **Missing Authorization**: Always check permissions before actions
-- **Debug in Production**: Never enable debug mode in production
-- **Hardcoded Values**: Use configuration files for environment-specific values
+- **No Direct Eloquent in Controllers**: Always use repositories/services for data access
+- **No Missing Validation**: Every request must have a Form Request class
+- **No Authorization Bypass**: Always check policies before operations
+- **No Raw JSON Responses**: Always use API Resources for consistent formatting
+- **No Missing Tests**: Every endpoint must have comprehensive Pest PHP tests
+- **No Hardcoded Values**: Use environment variables for API URLs, keys, and currency rates
+- **No FLOAT for Money**: Always use DECIMAL type for monetary values
+- **No Unaudited Financial Changes**: Log all financial data modifications
 
-### **Security Considerations**
+### **WealthWise Specific Features**
 
-- **Authorization Gates**: Implement proper authorization checks
-- **Input Validation**: Validate all user inputs with form requests
-- **SQL Injection**: Use Eloquent ORM or parameterized queries
-- **XSS Protection**: Escape output and use CSRF tokens
-- **Environment Security**: Never expose debug information in production
-- **Session Security**: Use secure session configuration
-- **File Uploads**: Validate and sanitize file uploads
+#### **Account Model Structure**
+```php
+// app/Models/Account.php
+Schema::create('accounts', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+    $table->string('name');                                   // Account name (e.g., "Chase Checking")
+    $table->enum('type', ['bank', 'credit_card', 'cash', 'investment', 'loan']);
+    $table->string('currency', 3)->default('USD');           // ISO 4217 currency code
+    $table->decimal('initial_balance', 15, 2)->default(0);   // Starting balance
+    $table->decimal('current_balance', 15, 2)->default(0);   // Current balance (calculated)
+    $table->boolean('is_active')->default(true);             // Active/archived status
+    $table->timestamps();
+    $table->softDeletes();                                   // Soft delete for data integrity
+    
+    // Indexes for performance
+    $table->index(['user_id', 'is_active']);                 // List active accounts
+    $table->index(['user_id', 'type']);                      // Filter by account type
+});
+```
+
+#### **Transaction Model Structure**
+```php
+// app/Models/Transaction.php
+Schema::create('transactions', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+    $table->foreignId('account_id')->constrained()->cascadeOnDelete();
+    $table->foreignId('category_id')->constrained();
+    $table->enum('type', ['income', 'expense']);             // Transaction type
+    $table->decimal('amount', 15, 2);                        // Transaction amount
+    $table->date('date');                                    // Transaction date
+    $table->text('description')->nullable();                 // Transaction description
+    $table->text('notes')->nullable();                       // Additional notes
+    $table->timestamps();
+    $table->softDeletes();                                   // Audit trail
+    
+    // Indexes for performance
+    $table->index(['user_id', 'date']);                      // Query by date
+    $table->index(['user_id', 'type']);                      // Filter by type
+    $table->index(['user_id', 'account_id']);                // Filter by account
+    $table->index(['user_id', 'category_id']);               // Filter by category
+});
+```
+
+#### **Planned Payment Model Structure**
+```php
+// app/Models/PlannedPayment.php
+Schema::create('planned_payments', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+    $table->foreignId('category_id')->constrained();
+    $table->foreignId('account_id')->constrained()->cascadeOnDelete();
+    $table->decimal('amount', 15, 2);                        // Payment amount
+    $table->enum('frequency', ['one-time', 'daily', 'weekly', 'monthly', 'yearly']);
+    $table->date('start_date');                              // First occurrence
+    $table->date('end_date')->nullable();                    // Last occurrence (optional)
+    $table->date('next_due_date');                           // Next scheduled date
+    $table->text('description')->nullable();
+    $table->timestamps();
+    
+    // Indexes
+    $table->index(['user_id', 'next_due_date']);             // Upcoming payments
+    $table->index(['user_id', 'frequency']);                 // Filter by frequency
+});
+```
+
+#### **Required API Endpoints (Complete List)**
+```php
+// Authentication
+POST   /api/login                                      # Login and receive token
+POST   /api/register                                   # Register new user
+POST   /api/logout                                     # Logout and revoke token
+
+// Dashboard
+GET    /api/dashboard                                  # Get dashboard summary
+
+// Accounts
+GET    /api/accounts                                   # List all user accounts
+POST   /api/accounts                                   # Create new account
+GET    /api/accounts/{id}                              # Get single account
+PUT    /api/accounts/{id}                              # Update account
+DELETE /api/accounts/{id}                              # Delete account
+PATCH  /api/accounts/{id}/toggle-active                # Archive/activate account
+
+// Transactions
+GET    /api/transactions                               # List all transactions
+POST   /api/transactions                               # Create transaction
+GET    /api/transactions/{id}                          # Get single transaction
+PUT    /api/transactions/{id}                          # Update transaction
+DELETE /api/transactions/{id}                          # Delete transaction
+GET    /api/transactions/search?q={keyword}            # Search transactions
+GET    /api/transactions/by-date/{date}                # Get transactions by date
+GET    /api/transactions/by-date-range                 # Get transactions in range
+DELETE /api/transactions/bulk-delete                   # Delete multiple transactions
+
+// Planned Payments
+GET    /api/planned-payments                           # List planned payments
+POST   /api/planned-payments                           # Create planned payment
+GET    /api/planned-payments/{id}                      # Get planned payment
+PUT    /api/planned-payments/{id}                      # Update planned payment
+DELETE /api/planned-payments/{id}                      # Delete planned payment
+POST   /api/planned-payments/{id}/mark-as-paid         # Convert to transaction
+GET    /api/planned-payments/timeline                  # Timeline visualization
+GET    /api/planned-payments/forecast                  # Balance forecast
+
+// Budgets, Goals, Debts (similar CRUD patterns)
+// Statistics (7 different views)
+GET    /api/statistics/balance                         # Balance view
+GET    /api/statistics/outlook                         # Outlook view
+GET    /api/statistics/cash-flow                       # Cash flow view
+GET    /api/statistics/spending                        # Spending view
+GET    /api/statistics/credit                          # Credit view
+GET    /api/statistics/reports                         # Reports view
+GET    /api/statistics/assets                          # Assets view
+```
+
+#### **Repository Pattern Implementation Example**
+```php
+// app/Repositories/Contracts/TransactionRepositoryInterface.php
+interface TransactionRepositoryInterface {
+    public function findByUser(int $userId);
+    public function findByAccount(int $userId, int $accountId);
+    public function findByCategory(int $userId, int $categoryId);
+    public function findByDateRange(int $userId, string $startDate, string $endDate);
+    public function search(int $userId, string $query);
+    public function getTotalsByCategory(int $userId, string $startDate, string $endDate);
+    public function getIncomeVsExpenses(int $userId, string $startDate, string $endDate);
+    public function create(array $data);
+    public function update(int $id, array $data);
+    public function delete(int $id);
+    public function bulkDelete(array $ids);
+}
+```
 
 ### **Performance Considerations**
 
-- **Eager Loading**: Use `with()` to prevent N+1 queries
-- **Database Indexing**: Add indexes for frequently queried columns
-- **Query Optimization**: Monitor query performance with Laravel Debugbar
-- **Caching**: Implement appropriate caching strategies
-- **Queue Jobs**: Use queues for time-consuming tasks
-- **Memory Management**: Monitor memory usage and model loading
+- **Database Indexing**: Add composite indexes for frequently queried combinations
+  - `(user_id, date)` for transactions and planned payments
+  - `(user_id, type)` for accounts and transactions
+  - `(user_id, is_active)` for accounts
+  - `(user_id, category_id)` for transactions and budgets
+- **Eager Loading**: Load relationships when needed to avoid N+1 queries
+  - Load categories with transactions
+  - Load accounts with transactions
+  - Preload users with dashboard summaries
+- **Query Optimization**: 
+  - Use pagination for large transaction lists
+  - Implement date range filters efficiently
+  - Use database transactions for balance calculations
+- **Caching Strategy**:
+  - Cache dashboard summaries (5-15 minutes)
+  - Cache statistics results (varies by view)
+  - Cache category lists (long-term)
+  - Invalidate cache on data changes
+- **Laravel Octane**: 
+  - Optimize for long-running processes
+  - Use Swoole or RoadRunner for high performance
+  - Avoid memory leaks in stateful services
+- **Financial Calculations**:
+  - Optimize balance forecasting algorithms
+  - Use efficient aggregation queries for statistics
+  - Pre-calculate budget progress where possible
 
-### **Testing Structure**
+### **Testing Requirements**
 
-- **Feature Tests**: Test complete user workflows
-- **Unit Tests**: Test individual classes and methods
-- **Integration Tests**: Test component interactions
-- **API Tests**: Test API endpoints thoroughly
-- **Database Tests**: Use database transactions for test isolation
+#### **Feature Tests (Required)**
+- **Authentication**: Test login, register, logout with token management
+- **Account CRUD**: Test all account operations with ownership verification
+- **Transaction CRUD**: Test transaction creation, updates, and balance calculations
+- **Planned Payment**: Test recurrence calculations, forecasting, and mark-as-paid functionality
+- **Budget Tracking**: Test budget creation, progress calculations, and alerts
+- **Goal Management**: Test goal creation, progress updates, and completion
+- **Debt Tracking**: Test debt creation, partial payments, and closure
+- **Dashboard**: Test summary calculations and data aggregation
+- **Statistics**: Test all 7 statistical views with accurate calculations
+- **Authorization**: Test ownership policies for all entities
+- **Search & Filters**: Test transaction search and date range filters
+- **Multi-Currency**: Test currency conversion and display
 
-### **Modular Architecture Benefits**
+#### **Unit Tests (Required)**
+- **Model Relationships**: Test all model relationships (User, Account, Transaction, etc.)
+- **Repository Methods**: Test all repository methods with proper data isolation
+- **Service Logic**: Test business logic in service classes
+  - Account balance calculations
+  - Transaction processing
+  - Planned payment recurrence logic
+  - Budget progress calculations
+  - Forecast algorithms
+  - Currency conversions
+  - Statistics generation
+- **Policy Authorization**: Test authorization rules for all entities
+- **Financial Accuracy**: Test decimal precision and rounding
+- **Validation Rules**: Test Form Request validation logic
 
-- **Low Coupling**: Modules should be independent
-- **High Cohesion**: Related functionality grouped together
-- **Clear Boundaries**: Well-defined interfaces between modules
-- **Team Scalability**: Different teams can work on different modules
-- **Maintainability**: Easier to understand and modify
+#### **Financial Integrity Tests (Critical)**
+- Test balance accuracy after multiple transactions
+- Test currency conversion accuracy
+- Test budget progress calculations
+- Test forecast accuracy
+- Test audit trail completeness
+- Test soft delete functionality
 
-This structure promotes maintainable, scalable, and secure Laravel applications while following industry best practices and defensive programming principles.
+### **Development Setup with Laravel Sail**
+
+```bash
+# Start Laravel Sail with Octane
+./vendor/bin/sail up -d
+
+# Run migrations
+./vendor/bin/sail artisan migrate
+
+# Seed test users and categories
+./vendor/bin/sail artisan db:seed
+
+# Install Octane
+./vendor/bin/sail composer require laravel/octane
+./vendor/bin/sail artisan octane:install
+
+# Run Octane server (development)
+./vendor/bin/sail artisan octane:start
+
+# Run all tests
+./vendor/bin/sail artisan test
+
+# Run specific test suite
+./vendor/bin/sail artisan test --testsuite=Feature
+./vendor/bin/sail artisan test --testsuite=Unit
+
+# Run tests with coverage
+./vendor/bin/sail artisan test --coverage
+
+# Format code with Laravel Pint
+./vendor/bin/sail pint
+```
+
+This structure implements a comprehensive personal finance management API following Laravel best practices, Repository Pattern, Service Layer architecture, Sanctum authentication, Laravel Octane for performance, and extensive testing with Pest PHP. All financial data is properly validated, authorized, and audited for accuracy and security.

@@ -1,12 +1,12 @@
 ---
-description: Comprehensive Laravel performance optimization standards based on Laracasts documentation covering database, caching, queues, and server optimization
-globs: backend-laravel-ww/**/*.php, backend-laravel-ww/**/*.blade.php, backend-laravel-ww/config/**/*.php
+description: WealthWise performance optimization - Database indexes, caching strategies, query optimization for financial data operations
+globs: backend-laravel12/**/*.php, backend-laravel12/config/**/*.php
 alwaysApply: true
 ---
 
-# Laravel Speed and Performance Standards
+# WealthWise Personal Finance API - Speed and Performance Standards
 
-This document establishes comprehensive performance optimization standards for Laravel applications based on best practices from Laracasts documentation and Laravel community standards.
+This document establishes comprehensive performance optimization standards for the WealthWise Personal Finance API focusing on database query optimization, proper indexing for financial operations, and caching strategies.
 
 ## **Core Performance Principles**
 
@@ -72,20 +72,38 @@ $posts = Post::select('id', 'title', 'slug', 'published_at', 'author_id')
 $posts = Post::with('author')->get(); // Loads all columns
 ```
 
-### **Database Indexes**
+### **Database Indexes (WealthWise Specific)**
 ```php
-// ✅ DO: Add indexes for frequently queried columns
-Schema::table('users', function (Blueprint $table) {
-    $table->index('name');
-    $table->index('email');
-    $table->index(['status', 'created_at']); // Composite index
+// ✅ DO: Add composite indexes for transaction queries
+Schema::create('transactions', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+    $table->foreignId('account_id')->constrained()->cascadeOnDelete();
+    $table->foreignId('category_id')->constrained();
+    $table->enum('type', ['income', 'expense']);
+    $table->decimal('amount', 15, 2);
+    $table->date('date');
+    $table->text('description')->nullable();
+    $table->text('notes')->nullable();
+    $table->timestamps();
+    $table->softDeletes();
+    
+    // Composite indexes for common query patterns
+    $table->index(['user_id', 'date']);        // Get transactions by date
+    $table->index(['user_id', 'type']);        // Filter by income/expense
+    $table->index(['user_id', 'account_id']);  // Filter by account
+    $table->index(['user_id', 'category_id']); // Filter by category
 });
 
-// ✅ DO: Add indexes for foreign keys
-Schema::table('posts', function (Blueprint $table) {
-    $table->index('user_id');
-    $table->index('category_id');
-});
+// ✅ DO: Optimize repository queries with indexes
+public function findByUserAndDateRange(int $userId, string $startDate, string $endDate): Collection
+{
+    // This query uses the (user_id, date) composite index
+    return Transaction::where('user_id', $userId)
+        ->whereBetween('date', [$startDate, $endDate])
+        ->orderBy('date', 'desc')
+        ->get();
+}
 ```
 
 ### **Query Optimization Techniques**

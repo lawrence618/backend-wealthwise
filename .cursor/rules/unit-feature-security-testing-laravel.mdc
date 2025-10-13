@@ -1,12 +1,12 @@
 ---
-description: Comprehensive Laravel testing standards covering unit tests, feature tests, and security testing based on Laracasts documentation
-globs: backend-laravel-ww/tests/**/*.php, backend-laravel-ww/**/*Test.php
+description: WealthWise testing standards - Pest PHP unit tests, feature tests, security tests for Repository Pattern, Sanctum Auth, and financial data operations
+globs: backend-laravel12/tests/**/*.php, backend-laravel12/**/*Test.php
 alwaysApply: true
 ---
 
-# Laravel Testing Standards
+# WealthWise Personal Finance API - Testing Standards with Pest PHP
 
-This document establishes comprehensive testing standards for Laravel applications covering unit tests, feature tests, and security testing based on best practices from Laracasts documentation.
+This document establishes comprehensive testing standards for the WealthWise Personal Finance API covering unit tests, feature tests, and security testing using Pest PHP framework, following Repository Pattern and Sanctum authentication requirements.
 
 ## **Core Testing Principles**
 
@@ -80,28 +80,58 @@ it('throws exception for zero installments', function () {
 });
 ```
 
-### **Model Unit Tests**
+### **Model Unit Tests (WealthWise Examples)**
 ```php
 // ✅ DO: Test model relationships
-it('has many courses', function () {
+it('account belongs to user', function () {
     $user = User::factory()->create();
-    $courses = Course::factory()->count(3)->create();
+    $account = Account::factory()->create(['user_id' => $user->id]);
     
-    $user->courses()->attach($courses);
+    expect($account->user)->toBeInstanceOf(User::class);
+    expect($account->user->id)->toBe($user->id);
+});
+
+it('user has many accounts', function () {
+    $user = User::factory()->create();
+    Account::factory()->count(3)->create(['user_id' => $user->id]);
     
-    expect($user->courses)->toHaveCount(3);
-    expect($user->courses->first())->toBeInstanceOf(Course::class);
+    expect($user->accounts)->toHaveCount(3);
+    expect($user->accounts->first())->toBeInstanceOf(Account::class);
 });
 
 // ✅ DO: Test model scopes
-it('filters published posts', function () {
-    Post::factory()->create(['published_at' => now()]);
-    Post::factory()->create(['published_at' => null]);
+it('filters active accounts', function () {
+    $user = User::factory()->create();
+    Account::factory()->create(['user_id' => $user->id, 'is_active' => true]);
+    Account::factory()->create(['user_id' => $user->id, 'is_active' => false]);
     
-    $publishedPosts = Post::published()->get();
+    $activeAccounts = Account::where('user_id', $user->id)->active()->get();
     
-    expect($publishedPosts)->toHaveCount(1);
-    expect($publishedPosts->first()->published_at)->not->toBeNull();
+    expect($activeAccounts)->toHaveCount(1);
+    expect($activeAccounts->first()->is_active)->toBeTrue();
+});
+
+it('filters transactions by date range', function () {
+    $user = User::factory()->create();
+    $account = Account::factory()->create(['user_id' => $user->id]);
+    $date = now()->format('Y-m-d');
+    
+    Transaction::factory()->create([
+        'user_id' => $user->id,
+        'account_id' => $account->id,
+        'date' => $date
+    ]);
+    Transaction::factory()->create([
+        'user_id' => $user->id,
+        'account_id' => $account->id,
+        'date' => now()->addDays(7)->format('Y-m-d')
+    ]);
+    
+    $todayTransactions = Transaction::where('user_id', $user->id)
+        ->whereDate('date', $date)
+        ->get();
+    
+    expect($todayTransactions)->toHaveCount(1);
 });
 ```
 
