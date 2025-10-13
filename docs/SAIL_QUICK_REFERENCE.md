@@ -230,3 +230,5 @@ Your WealthWise API is running at: **http://localhost**
 
 No need to run `php artisan serve` - Sail handles it automatically! 🚀
 
+
+

@@ -325,3 +325,5 @@ npm run dev
 
 **No manual `artisan serve` required!** Laravel Sail handles everything automatically. 🚀
 
+
+
