@@ -40,9 +40,3 @@ class Goal extends Model
         return $this->belongsTo(Account::class);
     }
 }
-
-
-
-
-
-

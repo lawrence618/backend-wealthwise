@@ -1,7 +1,5 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-
 /*
 |--------------------------------------------------------------------------
 | API Routes
@@ -15,6 +13,3 @@ use Illuminate\Support\Facades\Route;
 
 // Include API v1 routes
 require __DIR__.'/api/v1.php';
-
-
-

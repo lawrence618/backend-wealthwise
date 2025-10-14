@@ -34,7 +34,6 @@ Route::prefix('v1')->middleware('auth:sanctum')->group(function () {
     // Authentication routes
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me', [AuthController::class, 'me']);
-    Route::post('/refresh', [AuthController::class, 'refresh']);
 
     // Account routes
     Route::apiResource('accounts', AccountController::class);

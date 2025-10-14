@@ -97,9 +97,3 @@ class AuthService
         $user->update(['is_active' => true]);
     }
 }
-
-
-
-
-
-

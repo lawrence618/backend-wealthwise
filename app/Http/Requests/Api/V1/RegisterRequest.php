@@ -52,9 +52,3 @@ class RegisterRequest extends FormRequest
         ];
     }
 }
-
-
-
-
-
-

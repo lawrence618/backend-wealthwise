@@ -26,10 +26,16 @@ class AuthController extends Controller
     {
         $user = $this->authService->register($request->validated());
 
+        // Create token for the new user
+        $token = $user->createToken('auth-token')->plainTextToken;
+
+        // Update last login time
+        $user->update(['last_login_at' => now()]);
+
         return response()->json([
             'message' => 'User registered successfully',
             'user' => new UserResource($user),
-            'token' => $user->createToken('auth-token')->plainTextToken,
+            'token' => $token,
         ], 201);
     }
 
@@ -46,12 +52,22 @@ class AuthController extends Controller
             ], 401);
         }
 
+        /** @var \App\Models\User $user */
         $user = Auth::user();
+
+        // Delete old tokens
+        $user->tokens()->delete();
+
+        // Create new token
+        $token = $user->createToken('auth-token')->plainTextToken;
+
+        // Update last login time
+        $user->update(['last_login_at' => now()]);
 
         return response()->json([
             'message' => 'Login successful',
             'user' => new UserResource($user),
-            'token' => $user->createToken('auth-token')->plainTextToken,
+            'token' => $token,
         ]);
     }
 
@@ -60,6 +76,7 @@ class AuthController extends Controller
      */
     public function logout(Request $request): JsonResponse
     {
+        // Revoke the current token
         $request->user()->currentAccessToken()->delete();
 
         return response()->json([
@@ -98,19 +115,6 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => 'Password reset successfully',
-        ]);
-    }
-
-    /**
-     * Refresh token
-     */
-    public function refresh(Request $request): JsonResponse
-    {
-        $user = $request->user();
-        $user->currentAccessToken()->delete();
-
-        return response()->json([
-            'token' => $user->createToken('auth-token')->plainTextToken,
         ]);
     }
 }

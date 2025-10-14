@@ -53,9 +53,3 @@ class StoreAccountRequest extends FormRequest
         ];
     }
 }
-
-
-
-
-
-

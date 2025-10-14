@@ -54,9 +54,3 @@ class NotificationController extends Controller
         ]);
     }
 }
-
-
-
-
-
-

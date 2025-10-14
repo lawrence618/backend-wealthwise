@@ -88,9 +88,3 @@ class Transaction extends Model
         return $query->where('category', $category);
     }
 }
-
-
-
-
-
-

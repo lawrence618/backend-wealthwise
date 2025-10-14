@@ -53,9 +53,3 @@ class UpdateAccountRequest extends FormRequest
         ];
     }
 }
-
-
-
-
-
-

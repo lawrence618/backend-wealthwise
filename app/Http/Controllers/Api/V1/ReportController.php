@@ -96,9 +96,3 @@ class ReportController extends Controller
         ]);
     }
 }
-
-
-
-
-
-

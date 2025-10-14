@@ -31,9 +31,3 @@ class TransactionResource extends JsonResource
         ];
     }
 }
-
-
-
-
-
-

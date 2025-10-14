@@ -42,9 +42,3 @@ class LoginRequest extends FormRequest
         ];
     }
 }
-
-
-
-
-
-
